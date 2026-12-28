@@ -31,10 +31,25 @@ class MainActivity : Activity() {
 }
 
 private class GameView(private val host: Activity) : View(host) {
-    private val prefs = host.getSharedPreferences("arena", Context.MODE_PRIVATE)
+    private val profilePrefs=host.getSharedPreferences("arena_profiles",Context.MODE_PRIVATE)
+    private var profile=profilePrefs.getInt("active",0).coerceIn(0,2)
+    private fun profileFile(i:Int)=host.getSharedPreferences(if(i==0) "arena" else "arena_profile_"+i,Context.MODE_PRIVATE)
+    private var prefs=profileFile(profile)
+    private var adaptive=prefs.getBoolean("adaptive",false)
+    private var specials=prefs.getBoolean("specials",false)
+    private var smartCamera=prefs.getBoolean("camera",false)
+    private var customColor=prefs.getInt("customColor",3).coerceIn(0,7)
+    private var customAccent=prefs.getInt("customAccent",1).coerceIn(0,7)
+    private var customEyes=prefs.getInt("customEyes",0).coerceIn(0,2)
+    private var customHat=prefs.getInt("customHat",0).coerceIn(0,2)
+    private var extrasOpen=false
+    private var designerOpen=false
+    private var camX=0f
+    private var camY=0f
+    private val fxPath=Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
-    private val skins = intArrayOf(0xFFFFC64D.toInt(), 0xFF52D8F4.toInt(), 0xFF9EEB59.toInt(), 0xFFF86FAD.toInt(), 0xFFA890FF.toInt(), 0xFFFF7755.toInt(), 0xFF76F5C6.toInt(), 0xFFDCE4FF.toInt(),0xFFFF4E78.toInt(),0xFF49A5FF.toInt(),0xFFFFE870.toInt(),0xFFCE8BFF.toInt(),0xFFFF8EC7.toInt(),0xFFEACDFF.toInt(),0xFFFFE6A1.toInt())
+    private val skins = intArrayOf(0xFFFFC64D.toInt(), 0xFF52D8F4.toInt(), 0xFF9EEB59.toInt(), 0xFFF86FAD.toInt(), 0xFFA890FF.toInt(), 0xFFFF7755.toInt(), 0xFF76F5C6.toInt(), 0xFFDCE4FF.toInt(),0xFFFF4E78.toInt(),0xFF49A5FF.toInt(),0xFFFFE870.toInt(),0xFFCE8BFF.toInt(),0xFFFF8EC7.toInt(),0xFFEACDFF.toInt(),0xFFFFE6A1.toInt(),0xFFFA80B0.toInt())
     private val dark = 0xFF141522.toInt()
     private val panel = 0xFF22263B.toInt()
     private val white = 0xFFF4F4FF.toInt()
@@ -44,7 +59,7 @@ private class GameView(private val host: Activity) : View(host) {
     private val level: Int get() = 1+xp/250
     private val classicUnlocked: Int get() = (8+(level-1)/2).coerceAtMost(12)
     private fun skinAvailable(i:Int)=i in skins.indices && (i<classicUnlocked || i>=12)
-    private val unlocked: Int get() = classicUnlocked+3
+    private val unlocked: Int get() = classicUnlocked+4
     private var skin = prefs.getInt("skin",0).let { if(skinAvailable(it)) it else 0 }
     private var themeIndex=prefs.getInt("theme",0).coerceIn(0,4)
     private var romanian=prefs.getBoolean("romanian",true)
@@ -70,6 +85,8 @@ private class GameView(private val host: Activity) : View(host) {
     private fun badges()=booleanArrayOf(bestTime>=30,record>=250,record>=500,bestTime>=120,bestPlace==1,wins>=1)
     fun back() {
         when {
+            designerOpen -> designerOpen=false
+            extrasOpen -> extrasOpen=false
             achievementsOpen -> achievementsOpen=false
             statsOpen -> statsOpen=false
             customOpen -> customOpen=false
@@ -89,7 +106,7 @@ private class GameView(private val host: Activity) : View(host) {
     private var fps=60f
     private val sizes=floatArrayOf(2800f,4200f,5600f)
     private val counts=intArrayOf(25,50,100)
-    private val skinNames=arrayOf("Gold","Ice","Lime","Candy","Amethyst","Flame","Mint","Pearl","Ruby","Ocean","Solar","Galaxy","Rainbow","Unicorn","Glitter")
+    private val skinNames=arrayOf("Gold","Ice","Lime","Candy","Amethyst","Flame","Mint","Pearl","Ruby","Ocean","Solar","Galaxy","Rainbow","Unicorn","Glitter","Custom")
     private var difficulty = prefs.getInt("difficulty", 0).coerceIn(0, 2)
     private var record = prefs.getInt("record", 0)
     private var royale = prefs.getBoolean("royale", false) && !practice
@@ -137,10 +154,43 @@ private class GameView(private val host: Activity) : View(host) {
         releaseControls(); lastTime = 0L; invalidate()
     }
     private fun releaseControls() { steerId = -1; boostId = -1; game?.player?.boosting = false }
-    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).putInt("theme",themeIndex).putBoolean("romanian",romanian).putBoolean("practice",practice).apply() }
+    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).putInt("theme",themeIndex).putBoolean("romanian",romanian).putBoolean("practice",practice).putBoolean("adaptive",adaptive).putBoolean("specials",specials).putBoolean("camera",smartCamera).putInt("customColor",customColor).putInt("customAccent",customAccent).putInt("customEyes",customEyes).putInt("customHat",customHat).apply() }
+    private fun chooseProfile() {
+        saveOptions();persistRecord()
+        val labels=Array(3){ i -> profileFile(i).getString("name",if(i==0) "Player 1" else "Player "+(i+1)) ?: "Player "+(i+1) }
+        AlertDialog.Builder(host).setTitle(if(romanian) "Profil local" else "Local profile")
+            .setSingleChoiceItems(labels,profile){ dialog,which ->
+                switchProfile(which);dialog.dismiss()
+            }.setNegativeButton(if(romanian) "Anulează" else "Cancel",null).show()
+    }
+    private fun switchProfile(index:Int) {
+        if(index==profile)return
+        profile=index.coerceIn(0,2);profilePrefs.edit().putInt("active",profile).apply()
+        prefs=profileFile(profile)
+        name=prefs.getString("name","Player "+(profile+1)) ?: "YOU"
+        xp=prefs.getInt("xp",0).coerceAtLeast(0)
+        skin=prefs.getInt("skin",0).let{if(skinAvailable(it))it else 0}
+        themeIndex=prefs.getInt("theme",0).coerceIn(0,4)
+        romanian=prefs.getBoolean("romanian",true)
+        practice=prefs.getBoolean("practice",false)
+        royale=prefs.getBoolean("royale",false)&&!practice
+        difficulty=prefs.getInt("difficulty",0).coerceIn(0,2)
+        sizeIndex=prefs.getInt("size",1).coerceIn(0,2)
+        countIndex=prefs.getInt("count",2).coerceIn(0,2)
+        quality=prefs.getBoolean("quality",true);fpsDisplay=prefs.getBoolean("fps",false)
+        sound=prefs.getBoolean("sound",true);haptics=prefs.getBoolean("haptics",true)
+        adaptive=prefs.getBoolean("adaptive",false);specials=prefs.getBoolean("specials",false);smartCamera=prefs.getBoolean("camera",false)
+        customColor=prefs.getInt("customColor",3).coerceIn(0,7);customAccent=prefs.getInt("customAccent",1).coerceIn(0,7)
+        customEyes=prefs.getInt("customEyes",0).coerceIn(0,2);customHat=prefs.getInt("customHat",0).coerceIn(0,2)
+        record=prefs.getInt("record",0);gamesPlayed=prefs.getInt("games",0);totalKills=prefs.getInt("kills",0)
+        wins=prefs.getInt("wins",0);bestKills=prefs.getInt("bestKills",0);bestTime=prefs.getInt("bestTime",0)
+        podiums=prefs.getInt("podiums",0);bestPlace=prefs.getInt("bestPlace",101)
+        invalidate()
+    }
     private fun start() {
         saveOptions(); releaseControls()
-        game = Arena(if(practice) 0 else difficulty, name, skin, royale = royale && !practice, worldSize=sizes[sizeIndex], participantCount=if(practice) 25 else counts[countIndex], friendly=difficulty==0 && !royale, practice=practice)
+        game = Arena(if(practice) 0 else difficulty, name, skin, royale = royale && !practice, worldSize=sizes[sizeIndex], participantCount=if(practice) 25 else counts[countIndex], friendly=difficulty==0 && !royale, practice=practice, adaptive=adaptive, specials=specials)
+        camX=game!!.player.x;camY=game!!.player.y
         runXp=0;previousPickups=0;previousRescues=0;cameraZoom=.82f;fps=60f;runBestPlace=101
         finalized = false; previousKills = 0; previousMagnet = 0f; flashUntil = 0f; lastScore = game!!.player.score; sparks.clear()
         rank = game!!.leaderboard(); nextRank = 0f
@@ -212,7 +262,7 @@ private class GameView(private val host: Activity) : View(host) {
         canvas.drawColor(if(game!=null) themeBg[themeIndex] else dark)
         canvas.save(); canvas.scale(s,s)
         val a = game
-        if (a == null) { drawMenu(canvas); if(achievementsOpen) drawAchievements(canvas) else if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas) } else {
+        if (a == null) { drawMenu(canvas); if(designerOpen) drawDesigner(canvas) else if(extrasOpen) drawExtras(canvas) else if(achievementsOpen) drawAchievements(canvas) else if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas) } else {
             if (!paused && a.player.alive && !a.won) {
                 val now = System.nanoTime()
                 if(lastTime!=0L) {
@@ -291,7 +341,8 @@ private class GameView(private val host: Activity) : View(host) {
         box(c,w/2-75,y+84,w/2+75,y+88,dark,2f)
         box(c,w/2-75,y+84,w/2-75+(xp%250)/250f*150,y+88,skins[1],2f)
         text(c,"ARENA SETUP ›",w*.72f,y+449,12f,skins[1],true)
-        text(c,"?  HOW TO PLAY",w/2,y+126,10f,muted,true)
+        text(c,"?  HOW TO PLAY",w*.28f,y+126,10f,muted,true)
+        text(c,"EXTRAS ›",w*.73f,y+126,10f,skins[1],true)
         button(c,"PLAY",y+480)
     }
     private fun modal(c:Canvas,title:String,height:Float):Float {
@@ -300,6 +351,29 @@ private class GameView(private val host: Activity) : View(host) {
         box(c,18f,y,w-18,y+height,panel,24f)
         text(c,title,w/2,y+40,24f,white,true)
         return y
+    }
+    private fun drawExtras(c:Canvas) {
+        val y=modal(c,"EXTRAS",380f)
+        text(c,"ADAPTIVE EASY: "+if(adaptive) "ON" else "OFF",w/2,y+90,14f,skins[1],true)
+        text(c,"SMART CAMERA: "+if(smartCamera) "ON" else "OFF",w/2,y+140,14f,skins[1],true)
+        text(c,"SPECIAL ARENA: "+if(specials) "ON" else "OFF",w/2,y+190,14f,skins[1],true)
+        text(c,"LOCAL PROFILE: "+(profile+1)+" ›",w/2,y+240,14f,skins[1],true)
+        text(c,"DESIGN YOUR SNAKE ›",w/2,y+285,14f,skins[1],true)
+        button(c,"DONE",y+312)
+    }
+    private fun drawDesigner(c:Canvas) {
+        val y=modal(c,"CUSTOM SNAKE",390f)
+        box(c,w/2-55,y+61,w/2+55,y+119,skins[customColor],25f)
+        circle(c,w/2-26,y+90,9f,skins[customAccent])
+        circle(c,w/2-4,y+90,9f,skins[customAccent])
+        circle(c,w/2+28,y+84,5f,white);circle(c,w/2+36,y+96,5f,white)
+        text(c,"BODY COLOR",w*.25f,y+163,12f,white,true)
+        circle(c,w*.70f,y+157,14f,skins[customColor])
+        text(c,"ACCENT COLOR",w*.25f,y+208,12f,white,true)
+        circle(c,w*.70f,y+202,14f,skins[customAccent])
+        text(c,"EYES: "+(customEyes+1),w/2,y+253,13f,skins[1],true)
+        text(c,"ACCESSORY: "+(customHat+1),w/2,y+296,13f,skins[1],true)
+        button(c,"USE SKIN",y+322)
     }
     private fun drawCustom(c:Canvas) {
         val y=modal(c,"ARENA SETUP",500f)
@@ -323,10 +397,10 @@ private class GameView(private val host: Activity) : View(host) {
         val y=modal(c,"SKIN COLLECTION",510f)
         text(c,"LEVEL "+level+"  •  "+unlocked+"/"+skins.size+" UNLOCKED",w/2,y+67,12f,muted,true)
         for(i in skins.indices) {
-            val x=w/2+(i%3-1)*90f
-            val yy=y+109+(i/3)*68f
+            val x=w/2+(i%4-1.5f)*72f
+            val yy=y+109+(i/4)*75f
             if(skin==i)circle(c,x,yy,24f,white)
-            circle(c,x,yy,20f,skins[i])
+            circle(c,x,yy,20f,if(i==15) skins[customColor] else skins[i])
             circle(c,x-5,yy-5,7f,0x55FFFFFF)
             if(!skinAvailable(i))circle(c,x,yy,20f,0xBB141522.toInt())
             text(c,if(skinAvailable(i)) skinNames[i] else "LV "+(3+(i-8)*2),x,yy+32,11f,muted,true)
@@ -369,13 +443,20 @@ private class GameView(private val host: Activity) : View(host) {
     }
     private fun drawArena(c: Canvas, a: Arena) {
         val p = a.player
-        val desiredZoom=.82f-min(.22f,p.score/5000f)
-        if(!paused && p.alive && !a.won) cameraZoom+=(desiredZoom-cameraZoom)*.12f
+        val desiredZoom=if(smartCamera) (.86f-min(.30f,p.score/4000f)-if(p.boosting) .07f else 0f).coerceAtLeast(.48f) else .82f-min(.22f,p.score/5000f)
+        if(!paused && p.alive && !a.won) {
+            cameraZoom+=(desiredZoom-cameraZoom)*.12f
+            val look=if(smartCamera) 45f else 0f
+            camX+=(p.x+cos(p.angle)*look-camX)*.20f
+            camY+=(p.y+sin(p.angle)*look-camY)*.20f
+        }
         val zoom=cameraZoom
         val cx = w/2; val cy = h/2
-        val l = p.x-cx/zoom; val r = p.x+cx/zoom
-        val t = p.y-cy/zoom; val b = p.y+cy/zoom
-        c.save(); c.translate(cx,cy); c.scale(zoom,zoom); c.translate(-p.x,-p.y)
+        val focusX=if(smartCamera)camX else p.x
+        val focusY=if(smartCamera)camY else p.y
+        val l = focusX-cx/zoom; val r = focusX+cx/zoom
+        val t = focusY-cy/zoom; val b = focusY+cy/zoom
+        c.save(); c.translate(cx,cy); c.scale(zoom,zoom); c.translate(-focusX,-focusY)
         paint.color = themeGrid[themeIndex]; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
         var gx = floor(l/64f)*64f
         while (gx <= r) { c.drawLine(gx,t,gx,b,paint); gx+=64f }
@@ -420,11 +501,24 @@ private class GameView(private val host: Activity) : View(host) {
                 val mark=when(o.power){Power.MAGNET->"M";Power.MEGA->"M+";Power.SHIELD->"S";Power.SPEED->"»";Power.DOUBLE->"2X";else->""}
                 val pulse=if(quality) sin(a.elapsed*5f+o.x)*2f else 0f
                 circle(c,o.x,o.y,15f+pulse,(pc and 0x00FFFFFF) or 0x44000000)
-                circle(c,o.x,o.y,10f,pc)
+                if(o.cache) {
+                    box(c,o.x-15,o.y-12,o.x+15,o.y+12,0xFF795139.toInt(),4f)
+                    box(c,o.x-14,o.y-12,o.x+14,o.y-5,pc,3f)
+                    circle(c,o.x,o.y,7f,pc)
+                } else circle(c,o.x,o.y,10f,pc)
                 text(c,mark,o.x,o.y+3.5f,9f,dark,true)
             } else {
                 if(quality)circle(c,o.x,o.y,7f,(skins[o.color] and 0x00FFFFFF) or 0x55000000)
-                circle(c,o.x,o.y,3.8f,skins[o.color])
+                if(!specials || themeIndex==0 || !quality) circle(c,o.x,o.y,3.8f,skins[o.color])
+                else {
+                    val col=skins[o.color]
+                    when(themeIndex) {
+                        1 -> { circle(c,o.x,o.y,4.7f,col);circle(c,o.x-5,o.y,2.4f,white);circle(c,o.x+5,o.y,2.4f,white) }
+                        2 -> { circle(c,o.x,o.y,4.7f,col);circle(c,o.x-1.5f,o.y-1.5f,1.5f,white) }
+                        3 -> { fxPath.reset();fxPath.moveTo(o.x,o.y-6);fxPath.lineTo(o.x+4,o.y);fxPath.lineTo(o.x,o.y+6);fxPath.lineTo(o.x-4,o.y);fxPath.close();paint.style=Paint.Style.FILL;paint.color=col;c.drawPath(fxPath,paint) }
+                        else -> { circle(c,o.x,o.y,4.5f,col);paint.color=skins[2];c.drawOval(o.x,o.y-6,o.x+4,o.y-2,paint) }
+                    }
+                }
             }
         }
         for(fx in sparks) if(fx.x in l..r && fx.y in t..b) {
@@ -435,7 +529,7 @@ private class GameView(private val host: Activity) : View(host) {
             if(v.x !in l-140..r+140 || v.y !in t-140..b+140) {
                 if(v.body.none { it.x in l..r && it.y in t..b }) continue
             }
-            val color = skins[v.skin]
+            val color = if(v.skin==15) skins[customColor] else skins[v.skin]
             path.reset(); path.moveTo(v.x,v.y)
             for(pt in v.body) path.lineTo(pt.x,pt.y)
             paint.style = Paint.Style.STROKE; paint.strokeJoin=Paint.Join.ROUND; paint.strokeCap=Paint.Cap.ROUND
@@ -461,6 +555,7 @@ private class GameView(private val host: Activity) : View(host) {
                         val special=when(v.skin) {
                             12 -> { rainbow[0]=(ix*19f+a.elapsed*65f)%360f;rainbow[1]=.72f;rainbow[2]=1f;Color.HSVToColor(rainbow) }
                             13 -> pastel[(ix/3)%pastel.size]
+                            15 -> if((ix/3)%2==0) skins[customColor] else skins[customAccent]
                             else -> if((ix+a.elapsed.toInt())%5==0) white else color
                         }
                         circle(c,pt.x,pt.y,v.radius*.87f,special)
@@ -474,12 +569,15 @@ private class GameView(private val host: Activity) : View(host) {
                 path.reset();path.moveTo(v.x-4,v.y-v.radius*.6f);path.lineTo(v.x,v.y-v.radius-10f);path.lineTo(v.x+4,v.y-v.radius*.6f);path.close()
                 paint.style=Paint.Style.FILL;paint.color=skins[10];c.drawPath(path,paint)
             }
+            if(v.skin==15 && customHat==1) crown(c,v.x,v.y-v.radius-8f,9f)
+            if(v.skin==15 && customHat==2) { circle(c,v.x-5,v.y-v.radius-2,5f,skins[customAccent]);circle(c,v.x+5,v.y-v.radius-2,5f,skins[customAccent]) }
             for (side in eyeSides) {
                 val ex=v.x+cos(v.angle)*v.radius*.48f+cos(v.angle+1.57f)*v.radius*.52f*side
                 val ey=v.y+sin(v.angle)*v.radius*.48f+sin(v.angle+1.57f)*v.radius*.52f*side
-                circle(c,ex,ey,v.radius*.36f,white)
-                circle(c,ex+cos(v.angle)*2,ey+sin(v.angle)*2,v.radius*.17f,dark)
+                circle(c,ex,ey,v.radius*(if(v.skin==15 && customEyes==1) .44f else .36f),white)
+                circle(c,ex+cos(v.angle)*2,ey+sin(v.angle)*2,v.radius*.17f,if(v.skin==15 && customEyes==2) skins[customAccent] else dark)
             }
+            if(v.boss) { paint.style=Paint.Style.STROKE;paint.color=0xFFFF8B4F.toInt();paint.strokeWidth=2f;c.drawCircle(v.x,v.y,v.radius+12f,paint) }
             if(v.shield>0f) {
                 paint.style=Paint.Style.STROKE; paint.color=0x886FFFE8.toInt(); paint.strokeWidth=2f
                 c.drawCircle(v.x,v.y,v.radius+6f+sin(a.elapsed*7f)*2f,paint)
@@ -496,7 +594,7 @@ private class GameView(private val host: Activity) : View(host) {
                 c.drawCircle(v.x,v.y,v.radius+9f,paint)
                 crown(c,v.x,v.y-v.radius-27f+sin(a.elapsed*5f)*3f,12f)
             }
-            text(c,v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true,translate=false)
+            text(c,if(v.boss) "BOSS • "+v.name else v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true,translate=false)
         }
         c.restore()
         box(c,w/2-91,12f,w/2+91,94f,0xE622263B.toInt())
@@ -542,6 +640,7 @@ private class GameView(private val host: Activity) : View(host) {
         if(fpsDisplay)text(c,fps.toInt().toString()+" FPS",10f,28f,11f,skins[2])
         if(a.assisted) {
             text(c,"CHANCES "+a.rescuesLeft+"/3",w/2,126f,11f,skins[6],true)
+            if(a.relief>0f)text(c,"ASSIST ACTIVE",w/2,140f,9f,skins[6],true)
             if(a.nearWall)text(c,"TURN AWAY FROM THE EDGE",w/2,h-135,13f,skins[0],true)
         }
         val sec=a.elapsed.toInt()
@@ -594,6 +693,29 @@ private class GameView(private val host: Activity) : View(host) {
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if(a==null){
+                    if(designerOpen) {
+                        val top=h/2-195f
+                        when {
+                            y in top+140..top+180 -> customColor=(customColor+1)%8
+                            y in top+185..top+225 -> customAccent=(customAccent+1)%8
+                            y in top+232..top+270 -> customEyes=(customEyes+1)%3
+                            y in top+274..top+311 -> customHat=(customHat+1)%3
+                            y in top+322..top+378 -> {skin=15;designerOpen=false}
+                        }
+                        saveOptions();invalidate();return true
+                    }
+                    if(extrasOpen) {
+                        val top=h/2-190f
+                        when {
+                            y in top+65..top+110 -> adaptive=!adaptive
+                            y in top+115..top+160 -> smartCamera=!smartCamera
+                            y in top+165..top+210 -> specials=!specials
+                            y in top+215..top+260 -> chooseProfile()
+                            y in top+265..top+302 -> designerOpen=true
+                            y in top+312..top+368 -> extrasOpen=false
+                        }
+                        saveOptions();invalidate();return true
+                    }
                     if(achievementsOpen) {
                         val top=h/2-245
                         if(y in top+418..top+474){achievementsOpen=false;invalidate()}
@@ -623,8 +745,8 @@ private class GameView(private val host: Activity) : View(host) {
                         val top=h/2-255
                         if(y in top+440..top+496) skinsOpen=false
                         else for(j in skins.indices) {
-                            val sx=w/2+(j%3-1)*90f;val sy=top+109+(j/3)*68f
-                            if(hypot(x-sx,y-sy)<32f && skinAvailable(j))skin=j
+                            val sx=w/2+(j%4-1.5f)*72f;val sy=top+109+(j/4)*75f
+                            if(hypot(x-sx,y-sy)<32f && skinAvailable(j)) { if(j==15){skinsOpen=false;designerOpen=true}else skin=j }
                         }
                         saveOptions();invalidate();return true
                     }
@@ -642,7 +764,7 @@ private class GameView(private val host: Activity) : View(host) {
                                 .setPositiveButton(if(romanian) "Salvează" else "Save"){_,_->name=edit.text.toString().trim().take(14).ifBlank{"YOU"};saveOptions();invalidate()}
                                 .setNegativeButton(if(romanian) "Anulează" else "Cancel",null).show()
                         }
-                        y in base+110..base+134 -> showHelp=true
+                        y in base+110..base+134 -> {if(x<w/2)showHelp=true else extrasOpen=true}
                         y in base+294..base+320 -> skinsOpen=true
                         y in base+322..base+360 -> skin=round((x-w/2)/37f+3.5f).toInt().coerceIn(0,7)
                         y in base+368..base+402 -> { val mode=((x-34)/((w-68)/3)).toInt().coerceIn(0,2);royale=mode==1;practice=mode==2 }

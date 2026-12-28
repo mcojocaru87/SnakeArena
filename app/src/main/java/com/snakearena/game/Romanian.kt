@@ -33,7 +33,9 @@ internal object Romanian {
         "NICE MOVE!" to "SUPER MIȘCARE!","SECOND CHANCE!" to "ÎNCĂ O ȘANSĂ!","KEEP GOING!" to "CONTINUĂ!",
         "MAGNET!" to "MAGNET!","MEGA!" to "MEGA MAGNET!","SHIELD!" to "SCUT!","SPEED!" to "VITEZĂ!","DOUBLE!" to "PUNCTE DUBLE!",
         "Rainbow" to "Curcubeu","Unicorn" to "Unicorn","Glitter" to "Sclipici","Candy Land" to "Țara Dulciurilor",
-        "Underwater" to "Sub apă","Space" to "Spațiu","Magic Forest" to "Pădure Magică"
+        "Underwater" to "Sub apă","Space" to "Spațiu","Magic Forest" to "Pădure Magică",
+        "EXTRAS" to "EXTRA","EXTRAS ›" to "EXTRA ›","DESIGN YOUR SNAKE ›" to "CREEAZĂ ȘARPELE ›","CUSTOM SNAKE" to "ȘARPE PERSONALIZAT",
+        "BODY COLOR" to "CULOARE CORP","ACCENT COLOR" to "CULOARE MODEL","USE SKIN" to "FOLOSEȘTE SKIN","ASSIST ACTIVE" to "AJUTOR ACTIV","Custom" to "Personalizat"
     )
     private val parts=listOf(
         " SNAKES • OFFLINE BATTLE" to " ȘERPI • OFFLINE","SKIN: " to "SKIN: "," • STATS ›" to " • STATISTICI ›",
@@ -45,6 +47,8 @@ internal object Romanian {
         "ZONE CLOSES IN " to "ZONA SCADE ÎN ","SCORE " to "SCOR ","KILLS " to "ELIM. ","Survived " to "Ai rezistat ",
         " • Every run counts" to " • Bravo!","BEST " to "RECORD ","Eliminated by " to "Eliminat de ",
         "Outside the safe zone" to "În afara zonei","Hit the arena border" to "Ai atins marginea","Candy Land" to "Țara Dulciurilor",
+        "ADAPTIVE EASY: ON" to "AJUTOR ADAPTIV: DA","ADAPTIVE EASY: OFF" to "AJUTOR ADAPTIV: NU","SMART CAMERA: ON" to "CAMERĂ DINAMICĂ: DA","SMART CAMERA: OFF" to "CAMERĂ DINAMICĂ: NU",
+        "SPECIAL ARENA: ON" to "ARENĂ SPECIALĂ: DA","SPECIAL ARENA: OFF" to "ARENĂ SPECIALĂ: NU","LOCAL PROFILE: " to "PROFIL LOCAL: ","EYES: " to "OCHI: ","ACCESSORY: " to "ACCESORIU: ",
         "Underwater" to "Sub apă","Space" to "Spațiu","Magic Forest" to "Pădure Magică","Rainbow" to "Curcubeu","Glitter" to "Sclipici"
     )
     fun label(value:String):String {

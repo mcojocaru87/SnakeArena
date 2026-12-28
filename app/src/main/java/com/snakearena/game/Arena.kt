@@ -5,8 +5,9 @@ import kotlin.random.Random
 
 internal data class Point(val x: Float, val y: Float)
 internal enum class Power { FOOD, MAGNET, SHIELD, SPEED, DOUBLE, MEGA }
-internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD)
+internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD, val cache:Boolean=false)
 internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float, var y: Float, var angle: Float, var score: Int) {
+    var boss=false
     var desired = angle
     var kills = 0
     var alive = true
@@ -31,7 +32,7 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
         for (i in 1..length) body.addLast(Point(x - cos(angle) * i * 7f, y - sin(angle) * i * 7f))
     }
 }
-internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false, val worldSize: Float = SIZE, val participantCount: Int = COUNT, friendly: Boolean = false, val practice: Boolean = false) {
+internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false, val worldSize: Float = SIZE, val participantCount: Int = COUNT, friendly: Boolean = false, val practice: Boolean = false, adaptive:Boolean=false, specials:Boolean=false) {
     companion object {
         const val SIZE = 4200f
         const val COUNT = 100
@@ -54,6 +55,10 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     val food = ArrayList<Orb>()
     val player: Snake
     val assisted = friendly && difficulty == 0 && !royale && !practice
+    val adaptiveEnabled=adaptive && assisted
+    val specialsEnabled=specials && !practice
+    // Assistance is explicit and bounded; it never raises difficulty over Easy.
+    val relief:Float get()=if(adaptiveEnabled) (rescueCount*.25f).coerceIn(0f,.75f) else 0f
     var rescuesLeft = if(assisted) 3 else 0
         private set
     var rescueCount = 0
@@ -76,6 +81,14 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         snakes.add(player)
         for (i in 1 until participantCount) snakes.add(spawn(i))
         repeat(targetFood) { food.add(randomOrb()) }
+        if(specialsEnabled) {
+            val powers=listOf(Power.MAGNET,Power.SHIELD,Power.SPEED,Power.DOUBLE,Power.MEGA)
+            for(i in powers.indices) {
+                val angle=i*2f*PI.toFloat()/powers.size
+                val radius=worldSize*.24f
+                food.add(Orb(worldSize/2+cos(angle)*radius,worldSize/2+sin(angle)*radius,i,power=powers[i],cache=true))
+            }
+        }
     }
     private fun randomPos() = 260f + rng.nextFloat() * (worldSize - 520f)
     private fun spawn(id: Int): Snake {
@@ -98,6 +111,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         val s = Snake(id, names[(id - 1) % names.size] + if (id > names.size) " " + ((id - 1) / names.size + 1) else "",
             1 + id % 11, x, y, rng.nextFloat() * 6.283185f, if(assisted) rng.nextInt(12,85) else rng.nextInt(16,150))
+        if(specialsEnabled && difficulty>0 && id==participantCount-1) { s.boss=true;s.score=550 }
         s.seedBody()
         return s
     }
@@ -171,7 +185,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             }
         }
         // Relaxed competitors still race for food, but avoid crowding a young player.
-        if(assisted && distance2(s.x,s.y,player.x,player.y)<110f*110f) {
+        if(assisted && distance2(s.x,s.y,player.x,player.y)<(110f+relief*140f).pow(2)) {
             aim=atan2(s.y-player.y,s.x-player.x)
         }
         val border = safeInset
@@ -222,7 +236,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             val turn = if (s === player) 5.3f else 3.2f + difficulty * .6f
             s.angle += wrap(s.desired - s.angle).coerceIn(-turn * dt, turn * dt)
             val boost = s.boosting && s.score > 12
-            val speed = (if (boost) { if((assisted || practice) && s===player) 245f else 300f } else if (s === player) { if(assisted || practice) 154f else 172f } else if(assisted) 138f else 148f + 11f * difficulty) * if(s.speedPower>0f) 1.30f else 1f
+            val speed = (if (boost) { if((assisted || practice) && s===player) 245f else 300f } else if (s === player) { if(assisted || practice) 154f else 172f } else if(assisted) 138f-relief*24f else 148f + 11f * difficulty) * if(s.speedPower>0f) 1.30f else 1f
             s.x += cos(s.angle) * speed * dt
             s.y += sin(s.angle) * speed * dt
             val first = s.body.firstOrNull()
@@ -307,7 +321,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             val dx=worldSize/2-player.x;val dy=worldSize/2-player.y
             player.angle=if(abs(dx)+abs(dy)>1f) atan2(dy,dx) else player.angle+PI.toFloat()/2f
             player.desired=player.angle
-            player.shield=if(practice) Float.POSITIVE_INFINITY else 6f
+            player.shield=if(practice) Float.POSITIVE_INFINITY else 6f+relief*4f
             player.boosting=false
             // Preserve the existing trail; remove only points outside the arena.
             player.body.removeAll { it.x<0f || it.y<0f || it.x>worldSize || it.y>worldSize }
