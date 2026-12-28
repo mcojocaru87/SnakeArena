@@ -189,6 +189,17 @@ class ArenaTest {
         assertFalse(a.specialsEnabled)
         assertFalse(a.adaptiveEnabled)
     }
+    @Test fun countsPlayerFoodSeparatelyFromPowerups() {
+        val a=Arena(0,"Test",0,Random(9),participantCount=2)
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,0))
+        a.step()
+        assertEquals(1,a.collectedFood)
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,0,power=Power.MAGNET))
+        a.step()
+        assertEquals(1,a.collectedFood)
+    }
     @Test fun leaderboardIsSorted() {
         val a = Arena(2,"Test",0,Random(25))
         assertTrue(a.leaderboard().zipWithNext().all { (x,y) -> x.score >= y.score })

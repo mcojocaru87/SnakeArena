@@ -9,8 +9,8 @@ android {
         applicationId = "com.snakearena.game"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.9.5"
+        versionCode = 8
+        versionName = "0.9.9"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -19,4 +19,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
- dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

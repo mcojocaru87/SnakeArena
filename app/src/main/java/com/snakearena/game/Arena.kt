@@ -65,6 +65,8 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         private set
     val nearWall: Boolean get() = min(min(player.x,player.y),min(worldSize-player.x,worldSize-player.y)) < 125f
     val aliveCount: Int get() = snakes.count { it.alive }
+    var collectedFood=0
+        private set
     val won: Boolean get() = !practice && royale && player.alive && aliveCount == 1
     val safeInset: Float get() = if (royale) ((elapsed-35f)*(worldSize/SIZE)*8.5f).coerceIn(0f,worldSize/2-140f) else 0f
     val zoneStartsIn: Int get() = if(royale) ceil((35f-elapsed).coerceAtLeast(0f)).toInt() else 0
@@ -134,9 +136,10 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         foodGrid.forEach { it.clear() }
         segmentUsed = 0
         for (s in snakes) if (s.alive && s.shield <= 0f) {
-            for ((i,p) in s.body.withIndex()) {
+            var bodyIndex=0
+            for (p in s.body) {
                 // Heads are resolved separately; skip the front of the neck.
-                if (i < 3) continue
+                if (bodyIndex++ < 3) continue
                 val seg = if (segmentUsed < segmentPool.size) segmentPool[segmentUsed] else Segment(s,p.x,p.y).also { segmentPool.add(it) }
                 seg.owner = s; seg.x = p.x; seg.y = p.y; segmentUsed++
                 segments[bucket(p.x,p.y)].add(seg)
@@ -268,7 +271,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
                     }
                     o.eaten=true
                     when(o.power) {
-                        Power.FOOD -> s.score+=if(s.doublePoints>0f) 4 else 2
+                        Power.FOOD -> { s.score+=if(s.doublePoints>0f) 4 else 2; if(s===player)collectedFood++ }
                         Power.MAGNET -> s.magnet=8f
                         Power.MEGA -> s.mega=6f
                         Power.SPEED -> s.speedPower=8f

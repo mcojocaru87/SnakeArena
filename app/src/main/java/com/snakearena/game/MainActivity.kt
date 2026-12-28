@@ -5,8 +5,8 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.*
 import android.os.Bundle
-import android.media.AudioManager
-import android.media.ToneGenerator
+import android.content.Intent
+import android.net.Uri
 import kotlin.random.Random
 import android.view.*
 import android.widget.EditText
@@ -24,6 +24,10 @@ class MainActivity : Activity() {
     @Deprecated("Legacy navigation") override fun onBackPressed() { game.back() }
     override fun onPause() { super.onPause(); game.suspendGame() }
     override fun onDestroy() { game.dispose(); super.onDestroy() }
+    @Deprecated("Legacy document picker") override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(resultCode==RESULT_OK) data?.data?.let { game.backupResult(requestCode,it) }
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) window.decorView.systemUiVisibility = 5894
@@ -42,6 +46,18 @@ private class GameView(private val host: Activity) : View(host) {
     private var customAccent=prefs.getInt("customAccent",1).coerceIn(0,7)
     private var customEyes=prefs.getInt("customEyes",0).coerceIn(0,2)
     private var customHat=prefs.getInt("customHat",0).coerceIn(0,2)
+    private var polishOpen=false
+    private var musicEnabled=prefs.getBoolean("music",false)
+    private var batterySaver=prefs.getBoolean("battery",false)
+    private var rightBoost=prefs.getBoolean("rightBoost",false)
+    private var sensitivity=prefs.getInt("sensitivity",1).coerceIn(0,2)
+    private val audio=GameAudio()
+    private var recordAtStart=0
+    private var recordCelebrated=false
+    private var lastFood=0
+    private var lastFoodSound=0f
+    private var lastBoostSound=false
+    private val boostX:Float get()=if(rightBoost)w-58f else 58f
     private var extrasOpen=false
     private var designerOpen=false
     private var camX=0f
@@ -85,6 +101,7 @@ private class GameView(private val host: Activity) : View(host) {
     private fun badges()=booleanArrayOf(bestTime>=30,record>=250,record>=500,bestTime>=120,bestPlace==1,wins>=1)
     fun back() {
         when {
+            polishOpen -> polishOpen=false
             designerOpen -> designerOpen=false
             extrasOpen -> extrasOpen=false
             achievementsOpen -> achievementsOpen=false
@@ -126,11 +143,10 @@ private class GameView(private val host: Activity) : View(host) {
     private val fxRandom = Random(197)
     private data class Spark(var x:Float,var y:Float,var vx:Float,var vy:Float,var life:Float,val color:Int)
     private val sparks = ArrayList<Spark>()
-    private var tone: ToneGenerator? = null
     private val heavy = Typeface.create("sans-serif", Typeface.BOLD)
     private val regular = Typeface.create("sans-serif", Typeface.NORMAL)
     private val eyeSides = floatArrayOf(-1f,1f)
-    fun dispose() { tone?.release(); tone=null }
+    fun dispose() { audio.release() }
     private var game: Arena? = null
     private var paused = false
     private var lastTime = 0L
@@ -151,10 +167,11 @@ private class GameView(private val host: Activity) : View(host) {
     fun suspendGame() {
         if (game?.player?.alive == true && game?.won != true) paused = true
         persistRecord()
+        audio.silence()
         releaseControls(); lastTime = 0L; invalidate()
     }
     private fun releaseControls() { steerId = -1; boostId = -1; game?.player?.boosting = false }
-    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).putInt("theme",themeIndex).putBoolean("romanian",romanian).putBoolean("practice",practice).putBoolean("adaptive",adaptive).putBoolean("specials",specials).putBoolean("camera",smartCamera).putInt("customColor",customColor).putInt("customAccent",customAccent).putInt("customEyes",customEyes).putInt("customHat",customHat).apply() }
+    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).putInt("theme",themeIndex).putBoolean("romanian",romanian).putBoolean("practice",practice).putBoolean("adaptive",adaptive).putBoolean("specials",specials).putBoolean("camera",smartCamera).putInt("customColor",customColor).putInt("customAccent",customAccent).putInt("customEyes",customEyes).putInt("customHat",customHat).putBoolean("music",musicEnabled).putBoolean("battery",batterySaver).putBoolean("rightBoost",rightBoost).putInt("sensitivity",sensitivity).apply() }
     private fun chooseProfile() {
         saveOptions();persistRecord()
         val labels=Array(3){ i -> profileFile(i).getString("name",if(i==0) "Player 1" else "Player "+(i+1)) ?: "Player "+(i+1) }
@@ -163,8 +180,8 @@ private class GameView(private val host: Activity) : View(host) {
                 switchProfile(which);dialog.dismiss()
             }.setNegativeButton(if(romanian) "Anulează" else "Cancel",null).show()
     }
-    private fun switchProfile(index:Int) {
-        if(index==profile)return
+    private fun switchProfile(index:Int,force:Boolean=false) {
+        if(index==profile && !force)return
         profile=index.coerceIn(0,2);profilePrefs.edit().putInt("active",profile).apply()
         prefs=profileFile(profile)
         name=prefs.getString("name","Player "+(profile+1)) ?: "YOU"
@@ -182,29 +199,26 @@ private class GameView(private val host: Activity) : View(host) {
         adaptive=prefs.getBoolean("adaptive",false);specials=prefs.getBoolean("specials",false);smartCamera=prefs.getBoolean("camera",false)
         customColor=prefs.getInt("customColor",3).coerceIn(0,7);customAccent=prefs.getInt("customAccent",1).coerceIn(0,7)
         customEyes=prefs.getInt("customEyes",0).coerceIn(0,2);customHat=prefs.getInt("customHat",0).coerceIn(0,2)
+        musicEnabled=prefs.getBoolean("music",false);batterySaver=prefs.getBoolean("battery",false);rightBoost=prefs.getBoolean("rightBoost",false);sensitivity=prefs.getInt("sensitivity",1).coerceIn(0,2)
         record=prefs.getInt("record",0);gamesPlayed=prefs.getInt("games",0);totalKills=prefs.getInt("kills",0)
         wins=prefs.getInt("wins",0);bestKills=prefs.getInt("bestKills",0);bestTime=prefs.getInt("bestTime",0)
         podiums=prefs.getInt("podiums",0);bestPlace=prefs.getInt("bestPlace",101)
         invalidate()
     }
     private fun start() {
-        saveOptions(); releaseControls()
+        audio.silence();saveOptions(); releaseControls()
         game = Arena(if(practice) 0 else difficulty, name, skin, royale = royale && !practice, worldSize=sizes[sizeIndex], participantCount=if(practice) 25 else counts[countIndex], friendly=difficulty==0 && !royale, practice=practice, adaptive=adaptive, specials=specials)
         camX=game!!.player.x;camY=game!!.player.y
         runXp=0;previousPickups=0;previousRescues=0;cameraZoom=.82f;fps=60f;runBestPlace=101
         finalized = false; previousKills = 0; previousMagnet = 0f; flashUntil = 0f; lastScore = game!!.player.score; sparks.clear()
         rank = game!!.leaderboard(); nextRank = 0f
-        paused = false; accumulator = 0f; lastTime = 0L; invalidate()
+        recordAtStart=record;recordCelebrated=false;lastFood=0;lastFoodSound=-1f;lastBoostSound=false
+        paused = false; accumulator = 0f; lastTime = 0L; if(musicEnabled)audio.startMusic(themeIndex);invalidate()
     }
     private fun persistRecord() { prefs.edit().putInt("record",record).apply() }
     private fun cue(kind:Int=0) {
-        if (sound) {
-            try {
-                if(tone==null) tone=ToneGenerator(AudioManager.STREAM_MUSIC,35)
-                val note=when(kind){1->ToneGenerator.TONE_PROP_ACK;2->ToneGenerator.TONE_PROP_BEEP2;3->ToneGenerator.TONE_PROP_NACK;else->ToneGenerator.TONE_PROP_BEEP}
-                tone?.startTone(note,if(kind==0) 45 else 100)
-            } catch(_:RuntimeException) { playSoundEffect(SoundEffectConstants.CLICK) }
-        }
+        if(sound) audio.effect(kind)
+
         if (haptics) performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
     }
     private fun burst(p:Snake,count:Int) {
@@ -224,18 +238,19 @@ private class GameView(private val host: Activity) : View(host) {
     private fun finish(a: Arena) {
         if (finalized) return
         finalized = true
-        gamesPlayed++; totalKills += a.player.kills
+        gamesPlayed=(gamesPlayed.toLong()+1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        totalKills=(totalKills.toLong()+a.player.kills).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         bestKills = max(bestKills,a.player.kills); bestTime = max(bestTime,a.elapsed.toInt())
-        if (a.won) wins++
-        if(runBestPlace<=3)podiums++
+        if (a.won && wins<Int.MAX_VALUE) wins++
+        if(runBestPlace<=3 && podiums<Int.MAX_VALUE)podiums++
         bestPlace=min(bestPlace,runBestPlace)
         runXp=(a.player.score/4+a.player.kills*20+a.elapsed.toInt()/5+if(a.won) 150 else 0).coerceIn(0,5000)
         xp=(xp.toLong()+runXp).coerceAtMost(Int.MAX_VALUE.toLong()-250L).toInt()
         prefs.edit().putInt("record",record).putInt("games",gamesPlayed).putInt("kills",totalKills)
             .putInt("wins",wins).putInt("bestKills",bestKills).putInt("bestTime",bestTime).putInt("xp",xp).putInt("bestPlace",bestPlace).putInt("podiums",podiums).apply()
-        releaseControls(); cue(if(a.won) 2 else 3)
+        audio.stopMusic();releaseControls(); cue(if(a.won) 6 else 3)
     }
-    private fun home() { persistRecord(); releaseControls(); game = null; paused = false; invalidate() }
+    private fun home() { audio.silence();persistRecord(); releaseControls(); game = null; paused = false; invalidate() }
     override fun onSizeChanged(width: Int, height: Int, oldw: Int, oldh: Int) {
         s = min(width / 360f, height / 560f).coerceAtLeast(.1f)
         w = width / s; h = height / s
@@ -262,7 +277,7 @@ private class GameView(private val host: Activity) : View(host) {
         canvas.drawColor(if(game!=null) themeBg[themeIndex] else dark)
         canvas.save(); canvas.scale(s,s)
         val a = game
-        if (a == null) { drawMenu(canvas); if(designerOpen) drawDesigner(canvas) else if(extrasOpen) drawExtras(canvas) else if(achievementsOpen) drawAchievements(canvas) else if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas) } else {
+        if (a == null) { drawMenu(canvas); if(polishOpen) drawPolish(canvas) else if(designerOpen) drawDesigner(canvas) else if(extrasOpen) drawExtras(canvas) else if(achievementsOpen) drawAchievements(canvas) else if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas) } else {
             if (!paused && a.player.alive && !a.won) {
                 val now = System.nanoTime()
                 if(lastTime!=0L) {
@@ -277,6 +292,17 @@ private class GameView(private val host: Activity) : View(host) {
                 }
                 if (a.elapsed >= nextRank) { rank = a.leaderboard(); nextRank = a.elapsed + .25f; val position=rank.indexOf(a.player)+1;if(position>0)runBestPlace=min(runBestPlace,position) }
                 if (!a.practice && a.player.score > record) record = a.player.score
+                if(!a.practice && !recordCelebrated && recordAtStart>0 && a.player.score>recordAtStart) {
+                    recordCelebrated=true;flashMessage="NEW PERSONAL BEST!";flashUntil=a.elapsed+1.6f
+                    persistRecord();if(sound)audio.effect(6)
+                }
+                if(a.collectedFood>lastFood && a.elapsed-lastFoodSound>=.45f && a.elapsed>=flashUntil) {
+                    lastFoodSound=a.elapsed;if(sound)audio.effect(4)
+                }
+                lastFood=a.collectedFood
+                val boosting=a.player.boosting && a.player.score>12
+                if(boosting && !lastBoostSound && sound)audio.effect(5)
+                lastBoostSound=boosting
                 if(quality && a.player.score > lastScore) burst(a.player, min(5,a.player.score-lastScore))
                 lastScore=a.player.score
                 if(a.player.kills>previousKills || a.player.pickups>previousPickups) {
@@ -295,7 +321,7 @@ private class GameView(private val host: Activity) : View(host) {
                 previousPickups=a.player.pickups
                 previousKills = a.player.kills; previousMagnet = a.player.magnet
                 if (!a.player.alive || a.won) { rank = a.leaderboard(); if(a.won)runBestPlace=1;finish(a) }
-                else postInvalidateOnAnimation()
+                else if(batterySaver)postInvalidateDelayed(32L) else postInvalidateOnAnimation()
             } else lastTime = 0L
             drawArena(canvas,a)
             if (paused || !a.player.alive || a.won) drawOverlay(canvas,a)
@@ -353,13 +379,66 @@ private class GameView(private val host: Activity) : View(host) {
         return y
     }
     private fun drawExtras(c:Canvas) {
-        val y=modal(c,"EXTRAS",380f)
+        val y=modal(c,"EXTRAS",440f)
         text(c,"ADAPTIVE EASY: "+if(adaptive) "ON" else "OFF",w/2,y+90,14f,skins[1],true)
         text(c,"SMART CAMERA: "+if(smartCamera) "ON" else "OFF",w/2,y+140,14f,skins[1],true)
         text(c,"SPECIAL ARENA: "+if(specials) "ON" else "OFF",w/2,y+190,14f,skins[1],true)
         text(c,"LOCAL PROFILE: "+(profile+1)+" ›",w/2,y+240,14f,skins[1],true)
         text(c,"DESIGN YOUR SNAKE ›",w/2,y+285,14f,skins[1],true)
-        button(c,"DONE",y+312)
+        text(c,"COMFORT & BACKUP ›",w/2,y+330,14f,skins[1],true)
+        button(c,"DONE",y+372)
+    }
+    private fun drawPolish(c:Canvas) {
+        val y=modal(c,"COMFORT & BACKUP",440f)
+        text(c,"MUSIC: "+if(musicEnabled) "ON" else "OFF",w/2,y+83,14f,skins[1],true)
+        text(c,"BATTERY SAVER: "+if(batterySaver) "ON" else "OFF",w/2,y+133,14f,skins[1],true)
+        text(c,"BOOST SIDE: "+if(rightBoost) "RIGHT" else "LEFT",w/2,y+183,14f,skins[1],true)
+        text(c,"SENSITIVITY: "+arrayOf("HIGH","NORMAL","LOW")[sensitivity],w/2,y+233,14f,skins[1],true)
+        text(c,"EXPORT BACKUP ›",w/2,y+283,14f,skins[1],true)
+        text(c,"IMPORT BACKUP ›",w/2,y+333,14f,skins[1],true)
+        button(c,"DONE",y+372)
+    }
+    private fun backupPicker(export:Boolean) {
+        saveOptions();persistRecord()
+        val intent=Intent(if(export) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+        intent.addCategory(Intent.CATEGORY_OPENABLE);intent.type="application/json"
+        if(export)intent.putExtra(Intent.EXTRA_TITLE,"SnakeArena-backup.json")
+        try { host.startActivityForResult(intent,if(export) 81 else 82) }
+        catch(_:Exception){backupMessage(false)}
+    }
+    private fun backupMessage(ok:Boolean) {
+        AlertDialog.Builder(host).setMessage(if(ok) { if(romanian) "Operațiune reușită." else "Backup operation successful." } else { if(romanian) "Fișierul nu a putut fi procesat." else "Could not process backup." })
+            .setPositiveButton("OK",null).show()
+    }
+    fun backupResult(code:Int,uri:Uri) {
+        if(game!=null || code !in 81..82)return
+        try {
+            if(code==81) {
+                val json=ProfileBackup.encode(List(3){profileFile(it).all},profile)
+                host.contentResolver.openOutputStream(uri,"wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) } ?: error("No stream")
+                backupMessage(true)
+            } else {
+                val data=host.contentResolver.openInputStream(uri)?.use { input ->
+                    val output=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096)
+                    while(true){val n=input.read(buffer);if(n<0)break;if(output.size()+n>65536)error("Too large");output.write(buffer,0,n)}
+                    output.toString("UTF-8")
+                } ?: error("No stream")
+                val restored=ProfileBackup.decode(data)
+                AlertDialog.Builder(host).setTitle(if(romanian) "Importă backup?" else "Import backup?")
+                    .setMessage(if(romanian) "Acest fișier înlocuiește toate cele 3 profiluri locale." else "This file replaces all three local profiles.")
+                    .setNegativeButton(if(romanian) "Anulează" else "Cancel",null)
+                    .setPositiveButton(if(romanian) "Importă" else "Import"){_,_->
+                        try {
+                            for(i in 0..2) {
+                                val edit=profileFile(i).edit().clear()
+                                for((key,value) in restored.profiles[i]) when(value) { is Int->edit.putInt(key,value);is Boolean->edit.putBoolean(key,value);is String->edit.putString(key,value) }
+                                check(edit.commit())
+                            }
+                            switchProfile(restored.active,true);backupMessage(true)
+                        }catch(_:Exception){backupMessage(false)}
+                    }.show()
+            }
+        }catch(_:Exception){backupMessage(false)}
     }
     private fun drawDesigner(c:Canvas) {
         val y=modal(c,"CUSTOM SNAKE",390f)
@@ -462,13 +541,14 @@ private class GameView(private val host: Activity) : View(host) {
         while (gx <= r) { c.drawLine(gx,t,gx,b,paint); gx+=64f }
         var gy = floor(t/64f)*64f
         while (gy <= b) { c.drawLine(l,gy,r,gy,paint); gy+=64f }
-        if(themeIndex!=0 && quality) {
+        if(themeIndex!=0 && quality && !batterySaver) {
             var xx=floor(l/135f)*135f
             while(xx<=r) {
                 var yy=floor(t/135f)*135f
                 while(yy<=b) {
-                    val dx=xx+sin(xx*.013f+yy*.007f)*26f
-                    val dy=yy+cos(xx*.011f-yy*.009f)*26f
+                    val drift=if(batterySaver)0f else a.elapsed*.32f
+                    val dx=xx+sin(xx*.013f+yy*.007f+drift)*26f
+                    val dy=yy+cos(xx*.011f-yy*.009f+drift)*26f
                     val col=themeGrid[themeIndex]
                     when(themeIndex) {
                         1 -> { circle(c,dx,dy,13f,col);circle(c,dx-8,dy-8,4f,0x44FFFFFF) }
@@ -533,11 +613,11 @@ private class GameView(private val host: Activity) : View(host) {
             path.reset(); path.moveTo(v.x,v.y)
             for(pt in v.body) path.lineTo(pt.x,pt.y)
             paint.style = Paint.Style.STROKE; paint.strokeJoin=Paint.Join.ROUND; paint.strokeCap=Paint.Cap.ROUND
-            if(quality) { paint.strokeWidth=v.radius*2+10; paint.color=(color and 0x00FFFFFF) or 0x22000000; c.drawPath(path,paint) }
+            if(quality && !batterySaver) { paint.strokeWidth=v.radius*2+10; paint.color=(color and 0x00FFFFFF) or 0x22000000; c.drawPath(path,paint) }
             paint.strokeWidth=v.radius*2+4; paint.color=0xFF10101C.toInt(); c.drawPath(path,paint)
             paint.strokeWidth=v.radius*2; paint.color=color; c.drawPath(path,paint)
             paint.strokeWidth=v.radius*.42f; paint.color=0x44FFFFFF; c.drawPath(path,paint)
-            if(quality && v.skin>=8) {
+            if(quality && !batterySaver && v.skin>=8) {
                 var idx=0
                 for(pt in v.body) {
                     if(idx%4==0 && pt.x in l..r && pt.y in t..b) {
@@ -577,6 +657,11 @@ private class GameView(private val host: Activity) : View(host) {
                 circle(c,ex,ey,v.radius*(if(v.skin==15 && customEyes==1) .44f else .36f),white)
                 circle(c,ex+cos(v.angle)*2,ey+sin(v.angle)*2,v.radius*.17f,if(v.skin==15 && customEyes==2) skins[customAccent] else dark)
             }
+            if(quality && !batterySaver && v===p && v.alive) {
+                paint.style=Paint.Style.STROKE;paint.strokeWidth=1.6f;paint.color=dark
+                val mx=v.x+cos(v.angle)*v.radius*.58f;val my=v.y+sin(v.angle)*v.radius*.58f
+                if(v.boosting) c.drawCircle(mx,my,2f,paint) else c.drawArc(mx-3,my-3,mx+3,my+3,0f,180f,false,paint)
+            }
             if(v.boss) { paint.style=Paint.Style.STROKE;paint.color=0xFFFF8B4F.toInt();paint.strokeWidth=2f;c.drawCircle(v.x,v.y,v.radius+12f,paint) }
             if(v.shield>0f) {
                 paint.style=Paint.Style.STROKE; paint.color=0x886FFFE8.toInt(); paint.strokeWidth=2f
@@ -586,7 +671,7 @@ private class GameView(private val host: Activity) : View(host) {
                 val tx=v.x-cos(v.angle)*v.radius*1.5f
                 val ty=v.y-sin(v.angle)*v.radius*1.5f
                 circle(c,tx,ty,v.radius*.65f,0x55FFFFFF)
-                if(quality) for(i in 1..4) { val d=v.radius*(1.5f+i*.65f);circle(c,v.x-cos(v.angle)*d,v.y-sin(v.angle)*d,v.radius*(.65f-i*.10f),((75-i*14) shl 24) or (color and 0x00FFFFFF)) }
+                if(quality && !batterySaver) for(i in 1..4) { val d=v.radius*(1.5f+i*.65f);circle(c,v.x-cos(v.angle)*d,v.y-sin(v.angle)*d,v.radius*(.65f-i*.10f),((75-i*14) shl 24) or (color and 0x00FFFFFF)) }
             }
             if(v.magnet>0 || v.mega>0) { paint.style=Paint.Style.STROKE;paint.color=0x6675DDFF;paint.strokeWidth=2f;c.drawCircle(v.x,v.y,v.reach,paint) }
             if(!a.practice && rank.firstOrNull()===v) {
@@ -622,13 +707,13 @@ private class GameView(private val host: Activity) : View(host) {
             text(c,"➤",x,y,20f,skins[0],true);c.restore()
         }
         }
-        circle(c,58f,h-91,43f,if(boostId!=-1) 0xFFBE8727.toInt() else 0xAA394057.toInt())
-        text(c,"»",58f,h-91,33f,white,true);text(c,"BOOST",58f,h-73,12f,white,true)
+        circle(c,boostX,h-91,43f,if(boostId!=-1) 0xFFBE8727.toInt() else 0xAA394057.toInt())
+        text(c,"»",boostX,h-91,33f,white,true);text(c,"BOOST",boostX,h-73,12f,white,true)
         if (steerId!=-1) {
             circle(c,originX,originY,30f,0x334DDBFF)
             val dx=pointerX-originX;val dy=pointerY-originY;val d=hypot(dx,dy).coerceAtLeast(1f)
             circle(c,originX+dx*min(1f,24f/d),originY+dy*min(1f,24f/d),12f,0xAAFFFFFF.toInt())
-        } else text(c,"DRAG TO STEER",w-75,h-73,11f,muted,true)
+        } else text(c,"DRAG TO STEER",if(rightBoost)75f else w-75,h-73,11f,muted,true)
         val active=buildString {
             if(p.mega>0f)append("MEGA "+ceil(p.mega).toInt()+"s ")
             else if(p.magnet>0f)append("MAG "+ceil(p.magnet).toInt()+"s ")
@@ -658,10 +743,16 @@ private class GameView(private val host: Activity) : View(host) {
     private fun drawMap(c:Canvas,a:Arena) {
         val x=49f;val y=151f;val rr=37f
         circle(c,x,y,rr,0xE622263B.toInt())
+        val scale=rr*1.35f/a.worldSize
+        paint.style=Paint.Style.STROKE;paint.strokeWidth=1f;paint.color=muted
+        c.drawRect(x-rr*.675f,y-rr*.675f,x+rr*.675f,y+rr*.675f,paint)
+        if(!a.practice) for(o in a.food) if(!o.eaten && o.power!=Power.FOOD) {
+            circle(c,x+(o.x-a.worldSize/2)*scale,y+(o.y-a.worldSize/2)*scale,1.3f,skins[6])
+        }
         for(v in a.snakes) if(v.alive) {
             val dx=(v.x/a.worldSize-.5f)*rr*1.35f
             val dy=(v.y/a.worldSize-.5f)*rr*1.35f
-            circle(c,x+dx,y+dy,if(v===a.player) 3.5f else 1.5f,if(v===a.player) white else skins[v.skin])
+            circle(c,x+dx,y+dy,if(v===a.player) 3.5f else if(!a.practice && rank.firstOrNull()===v) 3f else 1.5f,if(v===a.player) white else if(!a.practice && rank.firstOrNull()===v)skins[0] else skins[v.skin])
         }
         paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f;paint.color=muted
         c.drawCircle(x,y,rr,paint)
@@ -684,7 +775,8 @@ private class GameView(private val host: Activity) : View(host) {
     private fun steer(x:Float,y:Float) {
         pointerX=x;pointerY=y
         val dx=x-originX;val dy=y-originY
-        if(dx*dx+dy*dy>16f) game?.player?.desired=atan2(dy,dx)
+        val deadzone=when(sensitivity){0->2.5f;2->8f;else->4f}
+        if(dx*dx+dy*dy>deadzone*deadzone) game?.player?.desired=atan2(dy,dx)
     }
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val i=event.actionIndex
@@ -693,6 +785,19 @@ private class GameView(private val host: Activity) : View(host) {
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if(a==null){
+                    if(polishOpen) {
+                        val top=h/2-220f
+                        when {
+                            y in top+62..top+103 -> musicEnabled=!musicEnabled
+                            y in top+112..top+153 -> batterySaver=!batterySaver
+                            y in top+162..top+203 -> rightBoost=!rightBoost
+                            y in top+212..top+253 -> sensitivity=(sensitivity+1)%3
+                            y in top+262..top+303 -> backupPicker(true)
+                            y in top+312..top+353 -> backupPicker(false)
+                            y in top+372..top+428 -> polishOpen=false
+                        }
+                        saveOptions();invalidate();return true
+                    }
                     if(designerOpen) {
                         val top=h/2-195f
                         when {
@@ -705,14 +810,15 @@ private class GameView(private val host: Activity) : View(host) {
                         saveOptions();invalidate();return true
                     }
                     if(extrasOpen) {
-                        val top=h/2-190f
+                        val top=h/2-220f
                         when {
                             y in top+65..top+110 -> adaptive=!adaptive
                             y in top+115..top+160 -> smartCamera=!smartCamera
                             y in top+165..top+210 -> specials=!specials
                             y in top+215..top+260 -> chooseProfile()
                             y in top+265..top+302 -> designerOpen=true
-                            y in top+312..top+368 -> extrasOpen=false
+                            y in top+310..top+350 -> polishOpen=true
+                            y in top+372..top+428 -> extrasOpen=false
                         }
                         saveOptions();invalidate();return true
                     }
@@ -776,10 +882,10 @@ private class GameView(private val host: Activity) : View(host) {
                 } else if(paused || !a.player.alive || a.won) {
                     val base=h/2-140
                     if(y in base+130..base+186) {
-                        if(paused){paused=false;lastTime=0L;invalidate()}else start()
+                        if(paused){paused=false;lastTime=0L;if(musicEnabled)audio.startMusic(themeIndex);invalidate()}else start()
                     } else if(y in base+200..base+256) home()
                 } else if(x>w-55 && y<70) { suspendGame() }
-                else if(hypot(x-58,y-(h-91))<55 && boostId==-1) {
+                else if(hypot(x-boostX,y-(h-91))<55 && boostId==-1) {
                     boostId=event.getPointerId(i);a.player.boosting=true
                 } else if(steerId==-1) {
                     steerId=event.getPointerId(i);originX=x;originY=y;pointerX=x;pointerY=y
