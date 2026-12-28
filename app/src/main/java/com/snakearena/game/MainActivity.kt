@@ -21,6 +21,7 @@ class MainActivity : Activity() {
         game = GameView(this)
         setContentView(game)
     }
+    @Deprecated("Legacy navigation") override fun onBackPressed() { game.back() }
     override fun onPause() { super.onPause(); game.suspendGame() }
     override fun onDestroy() { game.dispose(); super.onDestroy() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -50,6 +51,26 @@ private class GameView(private val host: Activity) : View(host) {
     private var customOpen = false
     private var skinsOpen = false
     private var showHelp = false
+    private var achievementsOpen = false
+    private var podiums = prefs.getInt("podiums",0)
+    private var bestPlace = prefs.getInt("bestPlace",101)
+    private var runBestPlace = 101
+    private val badgeTitles=arrayOf("FIRST BLOOD","GROWING FAST","PREDATOR","SURVIVOR","TOP OF THE ARENA","ROYAL CHAMPION")
+    private val badgeHints=arrayOf("Get 1 total kill","Reach 250 score","Get 10 total kills","Survive 120 seconds","Reach rank 1","Win a Battle Royale")
+    private fun badges()=booleanArrayOf(totalKills>=1,record>=250,totalKills>=10,bestTime>=120,bestPlace==1,wins>=1)
+    fun back() {
+        when {
+            achievementsOpen -> achievementsOpen=false
+            statsOpen -> statsOpen=false
+            customOpen -> customOpen=false
+            skinsOpen -> skinsOpen=false
+            showHelp -> showHelp=false
+            game==null -> { host.finish();return }
+            paused || game?.player?.alive==false || game?.won==true -> home()
+            else -> suspendGame()
+        }
+        invalidate()
+    }
     private var runXp = 0
     private var previousPickups=0
     private var flashMessage=""
@@ -109,7 +130,7 @@ private class GameView(private val host: Activity) : View(host) {
     private fun start() {
         saveOptions(); releaseControls()
         game = Arena(difficulty, name, skin, royale = royale, worldSize=sizes[sizeIndex], participantCount=counts[countIndex])
-        runXp=0;previousPickups=0;cameraZoom=.82f;fps=60f
+        runXp=0;previousPickups=0;cameraZoom=.82f;fps=60f;runBestPlace=101
         finalized = false; previousKills = 0; previousMagnet = 0f; flashUntil = 0f; lastScore = game!!.player.score; sparks.clear()
         rank = game!!.leaderboard(); nextRank = 0f
         paused = false; accumulator = 0f; lastTime = 0L; invalidate()
@@ -145,10 +166,12 @@ private class GameView(private val host: Activity) : View(host) {
         gamesPlayed++; totalKills += a.player.kills
         bestKills = max(bestKills,a.player.kills); bestTime = max(bestTime,a.elapsed.toInt())
         if (a.won) wins++
+        if(runBestPlace<=3)podiums++
+        bestPlace=min(bestPlace,runBestPlace)
         runXp=(a.player.score/4+a.player.kills*20+a.elapsed.toInt()/5+if(a.won) 150 else 0).coerceIn(0,5000)
         xp=(xp.toLong()+runXp).coerceAtMost(Int.MAX_VALUE.toLong()-250L).toInt()
         prefs.edit().putInt("record",record).putInt("games",gamesPlayed).putInt("kills",totalKills)
-            .putInt("wins",wins).putInt("bestKills",bestKills).putInt("bestTime",bestTime).putInt("xp",xp).apply()
+            .putInt("wins",wins).putInt("bestKills",bestKills).putInt("bestTime",bestTime).putInt("xp",xp).putInt("bestPlace",bestPlace).putInt("podiums",podiums).apply()
         releaseControls(); cue(if(a.won) 2 else 3)
     }
     private fun home() { persistRecord(); releaseControls(); game = null; paused = false; invalidate() }
@@ -177,7 +200,7 @@ private class GameView(private val host: Activity) : View(host) {
         canvas.drawColor(dark)
         canvas.save(); canvas.scale(s,s)
         val a = game
-        if (a == null) { drawMenu(canvas); if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas) } else {
+        if (a == null) { drawMenu(canvas); if(achievementsOpen) drawAchievements(canvas) else if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas) } else {
             if (!paused && a.player.alive && !a.won) {
                 val now = System.nanoTime()
                 if(lastTime!=0L) {
@@ -190,7 +213,7 @@ private class GameView(private val host: Activity) : View(host) {
                 while (accumulator >= Arena.STEP && steps < 4) {
                     a.step(); updateSparks(Arena.STEP); accumulator -= Arena.STEP; steps++
                 }
-                if (a.elapsed >= nextRank) { rank = a.leaderboard(); nextRank = a.elapsed + .25f }
+                if (a.elapsed >= nextRank) { rank = a.leaderboard(); nextRank = a.elapsed + .25f; val position=rank.indexOf(a.player)+1;if(position>0)runBestPlace=min(runBestPlace,position) }
                 if (a.player.score > record) record = a.player.score
                 if(quality && a.player.score > lastScore) burst(a.player, min(5,a.player.score-lastScore))
                 lastScore=a.player.score
@@ -202,7 +225,7 @@ private class GameView(private val host: Activity) : View(host) {
                 }
                 previousPickups=a.player.pickups
                 previousKills = a.player.kills; previousMagnet = a.player.magnet
-                if (!a.player.alive || a.won) { rank = a.leaderboard(); finish(a) }
+                if (!a.player.alive || a.won) { rank = a.leaderboard(); if(a.won)runBestPlace=1;finish(a) }
                 else postInvalidateOnAnimation()
             } else lastTime = 0L
             drawArena(canvas,a)
@@ -244,6 +267,8 @@ private class GameView(private val host: Activity) : View(host) {
         text(c,"SOUND "+if(sound) "ON" else "OFF",w*.28f,y+423,11f,if(sound) skins[1] else muted,true)
         text(c,"HAPTICS "+if(haptics) "ON" else "OFF",w*.72f,y+423,11f,if(haptics) skins[1] else muted,true)
         text(c,"LV "+level+" • STATS ›",w*.28f,y+449,12f,skins[1],true)
+        box(c,w/2-75,y+84,w/2+75,y+88,dark,2f)
+        box(c,w/2-75,y+84,w/2-75+(xp%250)/250f*150,y+88,skins[1],2f)
         text(c,"ARENA SETUP ›",w*.72f,y+449,12f,skins[1],true)
         text(c,"?  HOW TO PLAY",w/2,y+126,10f,muted,true)
         button(c,"PLAY",y+480)
@@ -291,19 +316,33 @@ private class GameView(private val host: Activity) : View(host) {
         for((i,line) in lines.withIndex())text(c,line,w/2,y+78+i*25f,12f,white,true)
         button(c,"GOT IT",y+276)
     }
+    private fun drawAchievements(c:Canvas) {
+        val y=modal(c,"ACHIEVEMENTS",490f)
+        val achieved=badges()
+        text(c,achieved.count{it}.toString()+"/"+achieved.size+" UNLOCKED",w/2,y+65,12f,muted,true)
+        for(i in badgeTitles.indices) {
+            val yy=y+83+i*54
+            box(c,32f,yy,w-32,yy+48,dark,12f)
+            circle(c,54f,yy+24,14f,if(achieved[i]) skins[0] else panel)
+            text(c,if(achieved[i]) "✓" else "·",54f,yy+29,16f,if(achieved[i]) dark else muted,true)
+            text(c,badgeTitles[i],77f,yy+20,12f,if(achieved[i]) skins[0] else white)
+            text(c,badgeHints[i],77f,yy+36,11f,muted,false,false)
+        }
+        button(c,"BACK",y+418)
+    }
     private fun drawStats(c:Canvas) {
         box(c,0f,0f,w,h,0xCC10111B.toInt(),0f)
-        val y=h/2-195
-        box(c,20f,y,w-20,y+390,panel,24f)
+        val y=h/2-235
+        box(c,20f,y,w-20,y+470,panel,24f)
         text(c,"CAREER STATS",w/2,y+42,25f,white,true)
-        val rows=listOf("Completed games" to gamesPlayed,"Best score" to record,"Total kills" to totalKills,"Best kills" to bestKills,"Royale wins" to wins,"Longest run (s)" to bestTime,"Level" to level,"XP" to xp)
+        val rows=listOf("Completed games" to gamesPlayed,"Best score" to record,"Total kills" to totalKills,"Best kills" to bestKills,"Royale wins" to wins,"Longest run (s)" to bestTime,"Level" to level,"XP" to xp,"Top 3 runs" to podiums)
         for((i,row) in rows.withIndex()) {
             val yy=y+81+i*30f
             text(c,row.first,43f,yy,15f,muted)
-            paint.textAlign=Paint.Align.RIGHT
             text(c,row.second.toString(),w-70,yy,15f,white,true)
         }
-        button(c,"CLOSE",y+313)
+        button(c,"ACHIEVEMENTS ›",y+342,0xFF3B4260.toInt())
+        button(c,"CLOSE",y+405)
     }
     private fun drawArena(c: Canvas, a: Arena) {
         val p = a.player
@@ -341,7 +380,7 @@ private class GameView(private val host: Activity) : View(host) {
                 circle(c,o.x,o.y,10f,pc)
                 text(c,mark,o.x,o.y+3.5f,9f,dark,true)
             } else {
-                circle(c,o.x,o.y,7f,skins[o.color] and 0x55FFFFFF)
+                if(quality)circle(c,o.x,o.y,7f,(skins[o.color] and 0x00FFFFFF) or 0x55000000)
                 circle(c,o.x,o.y,3.8f,skins[o.color])
             }
         }
@@ -478,10 +517,16 @@ private class GameView(private val host: Activity) : View(host) {
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if(a==null){
-                    if(statsOpen) {
-                        val top=h/2-195
-                        if(y in top+313..top+369) { statsOpen=false; invalidate() }
+                    if(achievementsOpen) {
+                        val top=h/2-245
+                        if(y in top+418..top+474){achievementsOpen=false;invalidate()}
                         return true
+                    }
+                    if(statsOpen) {
+                        val top=h/2-235
+                        if(y in top+342..top+398) achievementsOpen=true
+                        if(y in top+405..top+461) statsOpen=false
+                        invalidate();return true
                     }
                     if(customOpen) {
                         val top=h/2-210
