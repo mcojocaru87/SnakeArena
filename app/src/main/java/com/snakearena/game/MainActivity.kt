@@ -34,7 +34,7 @@ private class GameView(private val host: Activity) : View(host) {
     private val prefs = host.getSharedPreferences("arena", Context.MODE_PRIVATE)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
-    private val skins = intArrayOf(0xFFFFC64D.toInt(), 0xFF52D8F4.toInt(), 0xFF9EEB59.toInt(), 0xFFF86FAD.toInt(), 0xFFA890FF.toInt(), 0xFFFF7755.toInt(), 0xFF76F5C6.toInt(), 0xFFDCE4FF.toInt(),0xFFFF4E78.toInt(),0xFF49A5FF.toInt(),0xFFFFE870.toInt(),0xFFCE8BFF.toInt())
+    private val skins = intArrayOf(0xFFFFC64D.toInt(), 0xFF52D8F4.toInt(), 0xFF9EEB59.toInt(), 0xFFF86FAD.toInt(), 0xFFA890FF.toInt(), 0xFFFF7755.toInt(), 0xFF76F5C6.toInt(), 0xFFDCE4FF.toInt(),0xFFFF4E78.toInt(),0xFF49A5FF.toInt(),0xFFFFE870.toInt(),0xFFCE8BFF.toInt(),0xFFFF8EC7.toInt(),0xFFEACDFF.toInt(),0xFFFFE6A1.toInt())
     private val dark = 0xFF141522.toInt()
     private val panel = 0xFF22263B.toInt()
     private val white = 0xFFF4F4FF.toInt()
@@ -42,8 +42,18 @@ private class GameView(private val host: Activity) : View(host) {
     private var name = prefs.getString("name", "YOU") ?: "YOU"
     private var xp = prefs.getInt("xp",0).coerceAtLeast(0)
     private val level: Int get() = 1+xp/250
-    private val unlocked: Int get() = (8+(level-1)/2).coerceAtMost(skins.size)
-    private var skin = prefs.getInt("skin", 0).coerceIn(0, unlocked-1)
+    private val classicUnlocked: Int get() = (8+(level-1)/2).coerceAtMost(12)
+    private fun skinAvailable(i:Int)=i in skins.indices && (i<classicUnlocked || i>=12)
+    private val unlocked: Int get() = classicUnlocked+3
+    private var skin = prefs.getInt("skin",0).let { if(skinAvailable(it)) it else 0 }
+    private var themeIndex=prefs.getInt("theme",0).coerceIn(0,4)
+    private var romanian=prefs.getBoolean("romanian",true)
+    private var practice=prefs.getBoolean("practice",false)
+    private val themeNames=arrayOf("Neon","Candy Land","Underwater","Space","Magic Forest")
+    private val themeBg=intArrayOf(0xFF141522.toInt(),0xFF40243F.toInt(),0xFF0B3044.toInt(),0xFF101127.toInt(),0xFF17362E.toInt())
+    private val themeGrid=intArrayOf(0xFF242638.toInt(),0xFF5F365A.toInt(),0xFF15516A.toInt(),0xFF282C4E.toInt(),0xFF285344.toInt())
+    private val rainbow=floatArrayOf(0f,0f,0f)
+    private val pastel=intArrayOf(0xFFFF8DBD.toInt(),0xFFBBA3FF.toInt(),0xFF92E8FF.toInt(),0xFFFFE5A0.toInt())
     private var sizeIndex = prefs.getInt("size",1).coerceIn(0,2)
     private var countIndex = prefs.getInt("count",2).coerceIn(0,2)
     private var quality = prefs.getBoolean("quality",true)
@@ -55,9 +65,9 @@ private class GameView(private val host: Activity) : View(host) {
     private var podiums = prefs.getInt("podiums",0)
     private var bestPlace = prefs.getInt("bestPlace",101)
     private var runBestPlace = 101
-    private val badgeTitles=arrayOf("FIRST BLOOD","GROWING FAST","PREDATOR","SURVIVOR","TOP OF THE ARENA","ROYAL CHAMPION")
-    private val badgeHints=arrayOf("Get 1 total kill","Reach 250 score","Get 10 total kills","Survive 120 seconds","Reach rank 1","Win a Battle Royale")
-    private fun badges()=booleanArrayOf(totalKills>=1,record>=250,totalKills>=10,bestTime>=120,bestPlace==1,wins>=1)
+    private val badgeTitles=arrayOf("LITTLE EXPLORER","GROWING FAST","GIANT SNAKE","SURVIVOR","TOP OF THE ARENA","ROYAL CHAMPION")
+    private val badgeHints=arrayOf("Survive 30 seconds","Reach 250 score","Reach 500 score","Survive 120 seconds","Reach rank 1","Win a Battle Royale")
+    private fun badges()=booleanArrayOf(bestTime>=30,record>=250,record>=500,bestTime>=120,bestPlace==1,wins>=1)
     fun back() {
         when {
             achievementsOpen -> achievementsOpen=false
@@ -79,10 +89,10 @@ private class GameView(private val host: Activity) : View(host) {
     private var fps=60f
     private val sizes=floatArrayOf(2800f,4200f,5600f)
     private val counts=intArrayOf(25,50,100)
-    private val skinNames=arrayOf("Gold","Ice","Lime","Candy","Amethyst","Flame","Mint","Pearl","Ruby","Ocean","Solar","Galaxy")
+    private val skinNames=arrayOf("Gold","Ice","Lime","Candy","Amethyst","Flame","Mint","Pearl","Ruby","Ocean","Solar","Galaxy","Rainbow","Unicorn","Glitter")
     private var difficulty = prefs.getInt("difficulty", 0).coerceIn(0, 2)
     private var record = prefs.getInt("record", 0)
-    private var royale = prefs.getBoolean("royale", false)
+    private var royale = prefs.getBoolean("royale", false) && !practice
     private var sound = prefs.getBoolean("sound", true)
     private var haptics = prefs.getBoolean("haptics", true)
     private var gamesPlayed = prefs.getInt("games", 0)
@@ -127,10 +137,10 @@ private class GameView(private val host: Activity) : View(host) {
         releaseControls(); lastTime = 0L; invalidate()
     }
     private fun releaseControls() { steerId = -1; boostId = -1; game?.player?.boosting = false }
-    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).apply() }
+    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).putInt("theme",themeIndex).putBoolean("romanian",romanian).putBoolean("practice",practice).apply() }
     private fun start() {
         saveOptions(); releaseControls()
-        game = Arena(difficulty, name, skin, royale = royale, worldSize=sizes[sizeIndex], participantCount=counts[countIndex], friendly=difficulty==0 && !royale)
+        game = Arena(if(practice) 0 else difficulty, name, skin, royale = royale && !practice, worldSize=sizes[sizeIndex], participantCount=if(practice) 25 else counts[countIndex], friendly=difficulty==0 && !royale, practice=practice)
         runXp=0;previousPickups=0;previousRescues=0;cameraZoom=.82f;fps=60f;runBestPlace=101
         finalized = false; previousKills = 0; previousMagnet = 0f; flashUntil = 0f; lastScore = game!!.player.score; sparks.clear()
         rank = game!!.leaderboard(); nextRank = 0f
@@ -180,11 +190,12 @@ private class GameView(private val host: Activity) : View(host) {
         s = min(width / 360f, height / 560f).coerceAtLeast(.1f)
         w = width / s; h = height / s
     }
-    private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = white, center: Boolean = false, bold: Boolean = true) {
+    private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = white, center: Boolean = false, bold: Boolean = true, translate:Boolean=true) {
         paint.style = Paint.Style.FILL; paint.color = color; paint.textSize = size
         paint.textAlign = if (center) Paint.Align.CENTER else Paint.Align.LEFT
         paint.typeface = if (bold) heavy else regular
-        c.drawText(value, x, y, paint)
+        val label=if(romanian && translate) Romanian.label(value) else value
+        c.drawText(label, x, y, paint)
     }
     private fun box(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float = 16f) {
         paint.color = color; paint.style = Paint.Style.FILL; c.drawRoundRect(l,t,r,b,radius,radius,paint)
@@ -198,7 +209,7 @@ private class GameView(private val host: Activity) : View(host) {
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(dark)
+        canvas.drawColor(if(game!=null) themeBg[themeIndex] else dark)
         canvas.save(); canvas.scale(s,s)
         val a = game
         if (a == null) { drawMenu(canvas); if(achievementsOpen) drawAchievements(canvas) else if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas) } else {
@@ -215,7 +226,7 @@ private class GameView(private val host: Activity) : View(host) {
                     a.step(); updateSparks(Arena.STEP); accumulator -= Arena.STEP; steps++
                 }
                 if (a.elapsed >= nextRank) { rank = a.leaderboard(); nextRank = a.elapsed + .25f; val position=rank.indexOf(a.player)+1;if(position>0)runBestPlace=min(runBestPlace,position) }
-                if (a.player.score > record) record = a.player.score
+                if (!a.practice && a.player.score > record) record = a.player.score
                 if(quality && a.player.score > lastScore) burst(a.player, min(5,a.player.score-lastScore))
                 lastScore=a.player.score
                 if(a.player.kills>previousKills || a.player.pickups>previousPickups) {
@@ -226,7 +237,7 @@ private class GameView(private val host: Activity) : View(host) {
                 }
                 if(a.rescueCount>previousRescues) {
                     flashUntil=a.elapsed+1.6f
-                    flashMessage="SECOND CHANCE!"
+                    flashMessage=if(a.practice) "KEEP GOING!" else "SECOND CHANCE!"
                     if(quality)burst(a.player,24)
                     releaseControls();cue(2)
                 }
@@ -248,9 +259,9 @@ private class GameView(private val host: Activity) : View(host) {
         c.drawRect(0f,0f,w,h,paint); paint.shader = null
         text(c,"S N A K E",w/2,y+42,37f,white,true)
         text(c,"A R E N A",w/2,y+78,29f,skins[0],true)
-        text(c,counts[countIndex].toString()+" SNAKES • OFFLINE BATTLE",w/2,y+108,12f,muted,true)
+        text(c,(if(practice) 25 else counts[countIndex]).toString()+" SNAKES • OFFLINE BATTLE",w/2,y+108,12f,muted,true)
         box(c,20f,y+135,w-20,y+466,panel,24f)
-        text(c,if(difficulty==0 && !royale) "EASY • 3 SECOND CHANCES" else "DIFFICULTY",w/2,y+163,12f,muted,true)
+        text(c,if(practice) "PRACTICE • NO ELIMINATION" else if(difficulty==0 && !royale) "EASY • 3 SECOND CHANCES" else "DIFFICULTY",w/2,y+163,12f,muted,true)
         for(i in 0..2) {
             val left = 32f + i*(w-64)/3
             val right = 32f + (i+1)*(w-64)/3 - 4
@@ -258,7 +269,7 @@ private class GameView(private val host: Activity) : View(host) {
             text(c,modes[i],(left+right)/2,y+201,13f,if(i==difficulty) dark else white,true)
         }
         box(c,34f,y+236,w-34,y+282,dark)
-        text(c,name,48f,y+265,19f)
+        text(c,name,48f,y+265,19f,translate=false)
         text(c,"EDIT",w-84,y+264,12f,skins[0])
         text(c,"SKIN: "+skinNames[skin]+"  ›",w/2,y+312,12f,skins[1],true)
         for (i in 0..7) {
@@ -267,11 +278,13 @@ private class GameView(private val host: Activity) : View(host) {
             circle(c,x,y+341,14f,skins[i])
             circle(c,x-4,y+337,5f,0x55FFFFFF)
         }
-        val left=34f; val middle=w/2; val right=w-34f
-        box(c,left,y+368,middle-3,y+402,if(!royale) skins[0] else dark,10f)
-        box(c,middle+3,y+368,right,y+402,if(royale) skins[0] else dark,10f)
-        text(c,"ENDLESS",(left+middle)/2,y+390,12f,if(!royale) dark else white,true)
-        text(c,"BATTLE ROYALE",(middle+right)/2,y+390,12f,if(royale) dark else white,true)
+        val modeLabels=arrayOf("ENDLESS","ROYALE","PRACTICE")
+        val selected=if(practice) 2 else if(royale) 1 else 0
+        for(i in 0..2) {
+            val left=34f+i*(w-68)/3; val right=34f+(i+1)*(w-68)/3-3
+            box(c,left,y+368,right,y+402,if(i==selected) skins[0] else dark,10f)
+            text(c,modeLabels[i],(left+right)/2,y+390,11f,if(i==selected) dark else white,true)
+        }
         text(c,"SOUND "+if(sound) "ON" else "OFF",w*.28f,y+423,11f,if(sound) skins[1] else muted,true)
         text(c,"HAPTICS "+if(haptics) "ON" else "OFF",w*.72f,y+423,11f,if(haptics) skins[1] else muted,true)
         text(c,"LV "+level+" • STATS ›",w*.28f,y+449,12f,skins[1],true)
@@ -289,7 +302,7 @@ private class GameView(private val host: Activity) : View(host) {
         return y
     }
     private fun drawCustom(c:Canvas) {
-        val y=modal(c,"ARENA SETUP",420f)
+        val y=modal(c,"ARENA SETUP",500f)
         text(c,"ARENA SIZE",w/2,y+77,12f,muted,true)
         text(c,"PARTICIPANTS",w/2,y+166,12f,muted,true)
         val labels=arrayOf("SMALL","CLASSIC","LARGE")
@@ -302,10 +315,12 @@ private class GameView(private val host: Activity) : View(host) {
         }
         text(c,"EFFECTS: "+if(quality) "HIGH" else "LOW",w/2,y+260,14f,skins[1],true)
         text(c,"FPS COUNTER: "+if(fpsDisplay) "ON" else "OFF",w/2,y+296,14f,skins[1],true)
-        button(c,"DONE",y+343)
+        text(c,"THEME: "+themeNames[themeIndex]+" ›",w/2,y+332,14f,skins[1],true)
+        text(c,"LANGUAGE: "+if(romanian) "ROMÂNĂ" else "ENGLISH",w/2,y+373,14f,skins[1],true)
+        button(c,"DONE",y+423)
     }
     private fun drawSkins(c:Canvas) {
-        val y=modal(c,"SKIN COLLECTION",440f)
+        val y=modal(c,"SKIN COLLECTION",510f)
         text(c,"LEVEL "+level+"  •  "+unlocked+"/"+skins.size+" UNLOCKED",w/2,y+67,12f,muted,true)
         for(i in skins.indices) {
             val x=w/2+(i%3-1)*90f
@@ -313,16 +328,16 @@ private class GameView(private val host: Activity) : View(host) {
             if(skin==i)circle(c,x,yy,24f,white)
             circle(c,x,yy,20f,skins[i])
             circle(c,x-5,yy-5,7f,0x55FFFFFF)
-            if(i>=unlocked)circle(c,x,yy,20f,0xBB141522.toInt())
-            text(c,if(i<unlocked) skinNames[i] else "LV "+(3+(i-8)*2),x,yy+32,11f,muted,true)
+            if(!skinAvailable(i))circle(c,x,yy,20f,0xBB141522.toInt())
+            text(c,if(skinAvailable(i)) skinNames[i] else "LV "+(3+(i-8)*2),x,yy+32,11f,muted,true)
         }
-        button(c,"DONE",y+366)
+        button(c,"DONE",y+440)
     }
     private fun drawHelp(c:Canvas) {
-        val y=modal(c,"HOW TO PLAY",375f)
-        val lines=listOf("Drag anywhere to steer your snake.","Hold BOOST to speed up (costs score).","Eat orbs to grow. Avoid bodies and borders.","Magnet / Mega: pull nearby food.","Shield: temporary collision protection.","Speed: faster movement. 2X: double food.","Royale: stay inside the shrinking zone.","Easy Endless: 3 rescues, slower pace.")
+        val y=modal(c,"HOW TO PLAY",400f)
+        val lines=listOf("Drag anywhere to steer your snake.","Hold BOOST to speed up (costs score).","Eat orbs to grow. Avoid bodies and borders.","Magnet / Mega: pull nearby food.","Shield: temporary collision protection.","Speed: faster movement. 2X: double food.","Royale: stay inside the shrinking zone.","Easy Endless: 3 rescues, slower pace.","Practice: no elimination, no records.")
         for((i,line) in lines.withIndex())text(c,line,w/2,y+78+i*25f,12f,white,true)
-        button(c,"GOT IT",y+301)
+        button(c,"GOT IT",y+326)
     }
     private fun drawAchievements(c:Canvas) {
         val y=modal(c,"ACHIEVEMENTS",490f)
@@ -361,11 +376,31 @@ private class GameView(private val host: Activity) : View(host) {
         val l = p.x-cx/zoom; val r = p.x+cx/zoom
         val t = p.y-cy/zoom; val b = p.y+cy/zoom
         c.save(); c.translate(cx,cy); c.scale(zoom,zoom); c.translate(-p.x,-p.y)
-        paint.color = 0xFF242638.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
+        paint.color = themeGrid[themeIndex]; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
         var gx = floor(l/64f)*64f
         while (gx <= r) { c.drawLine(gx,t,gx,b,paint); gx+=64f }
         var gy = floor(t/64f)*64f
         while (gy <= b) { c.drawLine(l,gy,r,gy,paint); gy+=64f }
+        if(themeIndex!=0 && quality) {
+            var xx=floor(l/135f)*135f
+            while(xx<=r) {
+                var yy=floor(t/135f)*135f
+                while(yy<=b) {
+                    val dx=xx+sin(xx*.013f+yy*.007f)*26f
+                    val dy=yy+cos(xx*.011f-yy*.009f)*26f
+                    val col=themeGrid[themeIndex]
+                    when(themeIndex) {
+                        1 -> { circle(c,dx,dy,13f,col);circle(c,dx-8,dy-8,4f,0x44FFFFFF) }
+                        2 -> { paint.style=Paint.Style.STROKE;paint.color=col;paint.strokeWidth=2f;c.drawCircle(dx,dy,12f,paint);c.drawCircle(dx+15,dy-21,6f,paint) }
+                        3 -> { circle(c,dx,dy,2.4f,0x77FFFFFF);circle(c,dx+18,dy-20,1.3f,0x55FFFFFF) }
+                        4 -> { paint.style=Paint.Style.FILL;paint.color=col;c.drawOval(dx-6,dy-15,dx+6,dy+15,paint);c.drawOval(dx-15,dy-6,dx+15,dy+6,paint) }
+                    }
+                    yy+=135f
+                }
+                xx+=135f
+            }
+        }
+        paint.style=Paint.Style.STROKE
         paint.color = 0xFFFF657A.toInt(); paint.strokeWidth = 6f
         c.drawRect(0f,0f,a.worldSize,a.worldSize,paint)
         paint.style = Paint.Style.FILL
@@ -418,7 +453,27 @@ private class GameView(private val host: Activity) : View(host) {
                     idx++
                 }
             }
+            if(v.skin>=12) {
+                var ix=v.body.size-1
+                while(ix>=0) {
+                    val pt=v.body[ix]
+                    if(pt.x in l-25..r+25 && pt.y in t-25..b+25) {
+                        val special=when(v.skin) {
+                            12 -> { rainbow[0]=(ix*19f+a.elapsed*65f)%360f;rainbow[1]=.72f;rainbow[2]=1f;Color.HSVToColor(rainbow) }
+                            13 -> pastel[(ix/3)%pastel.size]
+                            else -> if((ix+a.elapsed.toInt())%5==0) white else color
+                        }
+                        circle(c,pt.x,pt.y,v.radius*.87f,special)
+                        if(v.skin==14 && quality && ix%4==0) circle(c,pt.x+v.radius*.3f,pt.y-v.radius*.3f,2.2f,white)
+                    }
+                    ix--
+                }
+            }
             circle(c,v.x,v.y,v.radius,color)
+            if(v.skin==13) {
+                path.reset();path.moveTo(v.x-4,v.y-v.radius*.6f);path.lineTo(v.x,v.y-v.radius-10f);path.lineTo(v.x+4,v.y-v.radius*.6f);path.close()
+                paint.style=Paint.Style.FILL;paint.color=skins[10];c.drawPath(path,paint)
+            }
             for (side in eyeSides) {
                 val ex=v.x+cos(v.angle)*v.radius*.48f+cos(v.angle+1.57f)*v.radius*.52f*side
                 val ey=v.y+sin(v.angle)*v.radius*.48f+sin(v.angle+1.57f)*v.radius*.52f*side
@@ -436,25 +491,27 @@ private class GameView(private val host: Activity) : View(host) {
                 if(quality) for(i in 1..4) { val d=v.radius*(1.5f+i*.65f);circle(c,v.x-cos(v.angle)*d,v.y-sin(v.angle)*d,v.radius*(.65f-i*.10f),((75-i*14) shl 24) or (color and 0x00FFFFFF)) }
             }
             if(v.magnet>0 || v.mega>0) { paint.style=Paint.Style.STROKE;paint.color=0x6675DDFF;paint.strokeWidth=2f;c.drawCircle(v.x,v.y,v.reach,paint) }
-            if(rank.firstOrNull()===v) {
+            if(!a.practice && rank.firstOrNull()===v) {
                 paint.style=Paint.Style.STROKE;paint.strokeWidth=2f;paint.color=skins[0]
                 c.drawCircle(v.x,v.y,v.radius+9f,paint)
+                crown(c,v.x,v.y-v.radius-27f+sin(a.elapsed*5f)*3f,12f)
             }
-            text(c,v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true)
+            text(c,v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true,translate=false)
         }
         c.restore()
         box(c,w/2-91,12f,w/2+91,94f,0xE622263B.toInt())
-        text(c,modes[difficulty]+" • "+if(royale) "ROYALE" else "ENDLESS",w/2,30f,10f,muted,true)
+        text(c,if(a.practice) "PRACTICE" else modes[difficulty]+" • "+if(royale) "ROYALE" else "ENDLESS",w/2,30f,10f,muted,true)
         text(c,p.score.toString(),w/2,58f,29f,white,true)
         val place=rank.indexOf(p)+1
-        text(c,"#"+(if(place==0) "–" else place.toString())+"/"+rank.size+"   •   "+p.kills+" KILLS",w/2,78f,12f,skins[0],true)
+        text(c,if(a.practice) "NO ELIMINATION" else "#"+(if(place==0) "–" else place.toString())+"/"+rank.size+"   •   "+p.kills+" KILLS",w/2,78f,12f,skins[0],true)
         box(c,w-49,13f,w-10,52f,panel,12f);text(c,"Ⅱ",w-29.5f,39f,20f,white,true)
         drawMap(c,a)
+        if(!a.practice) {
         box(c,w-135,104f,w-8,231f,0xE622263B.toInt(),12f)
         text(c,"LEADERBOARD",w-71,121f,10f,muted,true)
         for((i,v) in rank.take(5).withIndex()){
             text(c,(i+1).toString(),w-127,139f+i*16,11f,skins[v.skin])
-            text(c,v.name.take(9),w-111,139f+i*16,11f,white)
+            text(c,v.name.take(9),w-111,139f+i*16,11f,white,translate=false)
             text(c,v.score.toString(),w-37,139f+i*16,11f,skins[v.skin])
         }
         text(c,"YOU "+p.score,w-71,220f,12f,skins[0],true)
@@ -466,6 +523,7 @@ private class GameView(private val host: Activity) : View(host) {
             c.save();c.rotate(ang*180f/PI.toFloat(),x,y)
             text(c,"➤",x,y,20f,skins[0],true);c.restore()
         }
+        }
         circle(c,58f,h-91,43f,if(boostId!=-1) 0xFFBE8727.toInt() else 0xAA394057.toInt())
         text(c,"»",58f,h-91,33f,white,true);text(c,"BOOST",58f,h-73,12f,white,true)
         if (steerId!=-1) {
@@ -476,7 +534,7 @@ private class GameView(private val host: Activity) : View(host) {
         val active=buildString {
             if(p.mega>0f)append("MEGA "+ceil(p.mega).toInt()+"s ")
             else if(p.magnet>0f)append("MAG "+ceil(p.magnet).toInt()+"s ")
-            if(p.shield>0f)append("SH "+ceil(p.shield).toInt()+"s ")
+            if(p.shield>0f && !a.practice)append("SH "+ceil(p.shield).toInt()+"s ")
             if(p.speedPower>0f)append("SPD "+ceil(p.speedPower).toInt()+"s ")
             if(p.doublePoints>0f)append("2X "+ceil(p.doublePoints).toInt()+"s")
         }
@@ -491,6 +549,12 @@ private class GameView(private val host: Activity) : View(host) {
         text(c,time+" • "+a.aliveCount+" ALIVE",w/2,h-15,11f,muted,true)
         if(royale) text(c,if(a.zoneStartsIn>0) "ZONE CLOSES IN "+a.zoneStartsIn+"s" else "ZONE SHRINKING",w/2,126f,10f,0xFFFF879B.toInt(),true)
         if(a.elapsed < flashUntil) text(c,flashMessage,w/2,h*.33f,22f,skins[0],true)
+    }
+    private fun crown(c:Canvas,x:Float,y:Float,r:Float) {
+        path.reset();path.moveTo(x-r,y-5);path.lineTo(x-r*.5f,y);path.lineTo(x,y-10)
+        path.lineTo(x+r*.5f,y);path.lineTo(x+r,y-5);path.lineTo(x+r*.7f,y+7);path.lineTo(x-r*.7f,y+7);path.close()
+        paint.style=Paint.Style.FILL;paint.color=skins[0];c.drawPath(path,paint)
+        circle(c,x,y+3,2f,white)
     }
     private fun drawMap(c:Canvas,a:Arena) {
         val x=49f;val y=151f;val rr=37f
@@ -542,29 +606,31 @@ private class GameView(private val host: Activity) : View(host) {
                         invalidate();return true
                     }
                     if(customOpen) {
-                        val top=h/2-210
+                        val top=h/2-250
                         val choice=((x-30)/((w-60)/3)).toInt().coerceIn(0,2)
                         when {
                             y in top+88..top+133 && x in 30f..w-30 -> sizeIndex=choice
                             y in top+177..top+222 && x in 30f..w-30 -> countIndex=choice
                             y in top+238..top+273 -> quality=!quality
                             y in top+275..top+310 -> fpsDisplay=!fpsDisplay
-                            y in top+343..top+399 -> customOpen=false
+                            y in top+315..top+350 -> themeIndex=(themeIndex+1)%themeNames.size
+                            y in top+355..top+395 -> romanian=!romanian
+                            y in top+423..top+479 -> customOpen=false
                         }
                         saveOptions();invalidate();return true
                     }
                     if(skinsOpen) {
-                        val top=h/2-220
-                        if(y in top+366..top+422) skinsOpen=false
+                        val top=h/2-255
+                        if(y in top+440..top+496) skinsOpen=false
                         else for(j in skins.indices) {
                             val sx=w/2+(j%3-1)*90f;val sy=top+109+(j/3)*68f
-                            if(hypot(x-sx,y-sy)<32f && j<unlocked)skin=j
+                            if(hypot(x-sx,y-sy)<32f && skinAvailable(j))skin=j
                         }
                         saveOptions();invalidate();return true
                     }
                     if(showHelp) {
-                        val top=h/2-187.5f
-                        if(y in top+301..top+357)showHelp=false
+                        val top=h/2-200f
+                        if(y in top+326..top+382)showHelp=false
                         invalidate();return true
                     }
                     val base=menuBase()
@@ -572,14 +638,14 @@ private class GameView(private val host: Activity) : View(host) {
                         y in base+174..base+216 && x in 32f..w-32 -> difficulty=((x-32)/((w-64)/3)).toInt().coerceIn(0,2)
                         y in base+236..base+282 -> {
                             val edit=EditText(host);edit.setSingleLine(true);edit.setText(name)
-                            AlertDialog.Builder(host).setTitle("Your snake name").setView(edit)
-                                .setPositiveButton("Save"){_,_->name=edit.text.toString().trim().take(14).ifBlank{"YOU"};saveOptions();invalidate()}
-                                .setNegativeButton("Cancel",null).show()
+                            AlertDialog.Builder(host).setTitle(if(romanian) "Numele șarpelui" else "Your snake name").setView(edit)
+                                .setPositiveButton(if(romanian) "Salvează" else "Save"){_,_->name=edit.text.toString().trim().take(14).ifBlank{"YOU"};saveOptions();invalidate()}
+                                .setNegativeButton(if(romanian) "Anulează" else "Cancel",null).show()
                         }
                         y in base+110..base+134 -> showHelp=true
                         y in base+294..base+320 -> skinsOpen=true
                         y in base+322..base+360 -> skin=round((x-w/2)/37f+3.5f).toInt().coerceIn(0,7)
-                        y in base+368..base+402 -> royale=x>w/2
+                        y in base+368..base+402 -> { val mode=((x-34)/((w-68)/3)).toInt().coerceIn(0,2);royale=mode==1;practice=mode==2 }
                         y in base+404..base+432 -> { if(x<w/2) sound=!sound else haptics=!haptics }
                         y in base+434..base+463 -> { if(x<w/2)statsOpen=true else customOpen=true }
                         y in base+480..base+536 -> { cue(); start() }

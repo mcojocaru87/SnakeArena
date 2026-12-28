@@ -141,6 +141,30 @@ class ArenaTest {
         assertEquals(2,a.rescuesLeft)
     }
     private val PI_F=3.1415927f
+    @Test fun practiceNeverEliminatesAtTheEdge() {
+        val a=Arena(0,"Test",12,Random(9),participantCount=2,practice=true)
+        repeat(8) {
+            a.player.x=1f
+            a.player.angle=PI_F
+            a.player.desired=PI_F
+            a.step()
+            assertTrue(a.player.alive)
+            assertTrue(a.player.x>50f)
+        }
+        assertEquals(0,a.rescuesLeft)
+        assertFalse(a.won)
+    }
+    @Test fun practiceShieldCannotBeShortenedByPickup() {
+        val a=Arena(0,"Test",13,Random(9),participantCount=2,practice=true)
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,0,power=Power.SHIELD))
+        a.step()
+        assertTrue(a.player.shield.isInfinite())
+    }
+    @Test fun romanianMenuLabelsTranslate() {
+        assertEquals("JOACĂ",Romanian.label("PLAY"))
+        assertEquals("ȘANSE 3/3",Romanian.label("CHANCES 3/3"))
+    }
     @Test fun leaderboardIsSorted() {
         val a = Arena(2,"Test",0,Random(25))
         assertTrue(a.leaderboard().zipWithNext().all { (x,y) -> x.score >= y.score })
