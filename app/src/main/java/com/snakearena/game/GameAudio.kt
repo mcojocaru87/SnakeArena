@@ -1,0 +1,73 @@
+package com.snakearena.game
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import kotlin.math.*
+
+/** Small original synthesized cues. No network, asset dependencies or background service. */
+internal class GameAudio {
+    private val rate=16000
+    private var music:AudioTrack?=null
+    private var cue:AudioTrack?=null
+    private val cueData=HashMap<Int,ShortArray>()
+    private val tracks=HashMap<Int,ShortArray>()
+    private fun track(data:ShortArray):AudioTrack? {
+        var result:AudioTrack?=null
+        return try {
+            result=AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(data.size*2).build()
+            if(result.state!=AudioTrack.STATE_INITIALIZED || result.write(data,0,data.size)!=data.size){result.release();null}else result
+        } catch(_:Exception){result?.release();null}
+    }
+    private fun notes(pitches:IntArray,seconds:Double,volume:Double):ShortArray {
+        val n=(rate*seconds).toInt()
+        return ShortArray(n*pitches.size){i->
+            val local=(i%n).toDouble()/rate
+            val f=440.0*2.0.pow((pitches[i/n]-69)/12.0)
+            val attack=(local/.025).coerceIn(0.0,1.0)
+            val decay=((seconds-local)/(.18*seconds)).coerceIn(0.0,1.0)
+            val wave=sin(2*PI*f*local)*.78+sin(2*PI*f*2*local)*.17
+            (wave*attack*decay*volume*Short.MAX_VALUE).toInt().toShort()
+        }
+    }
+    fun effect(kind:Int) {
+        try {
+            cue?.release();cue=null
+            val data=cueData.getOrPut(kind){
+                when(kind){
+                    1->notes(intArrayOf(72,79),.075,.23)
+                    2->notes(intArrayOf(72,76,81),.075,.22)
+                    3->notes(intArrayOf(67,64),.14,.18)
+                    4->notes(intArrayOf(84),.045,.10)
+                    5->notes(intArrayOf(55,67),.06,.18)
+                    6->notes(intArrayOf(72,76,79,84),.12,.22)
+                    else->notes(intArrayOf(76),.05,.16)
+                }
+            }
+            cue=track(data);cue?.play()
+        }catch(_:Exception){cue?.release();cue=null}
+    }
+    fun startMusic(theme:Int) {
+        stopMusic()
+        try {
+            val data=tracks.getOrPut(theme) {
+                val tune=when(theme) {
+                    1->intArrayOf(72,76,79,76,74,77,81,77,72,76,79,84,81,79,76,74)
+                    2->intArrayOf(60,67,69,67,62,69,71,69,64,71,72,71,62,67,69,67)
+                    3->intArrayOf(57,64,69,72,60,67,72,76,55,62,67,71,57,64,69,64)
+                    4->intArrayOf(60,64,67,69,65,69,72,69,62,65,69,74,67,64,62,64)
+                    else->intArrayOf(60,67,72,67,57,64,69,64,65,72,77,72,67,74,79,74)
+                }
+                notes(tune,.48,.07)
+            }
+            music=track(data)
+            music?.setLoopPoints(0,data.size,-1)
+            music?.play()
+        }catch(_:Exception){stopMusic()}
+    }
+    fun stopMusic(){music?.release();music=null}
+    fun release(){stopMusic();cue?.release();cue=null;cueData.clear();tracks.clear()}
+}
