@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.*
 import android.os.Bundle
+import android.media.AudioManager
+import android.media.ToneGenerator
+import kotlin.random.Random
 import android.view.*
 import android.widget.EditText
 import kotlin.math.*
@@ -19,6 +22,7 @@ class MainActivity : Activity() {
         setContentView(game)
     }
     override fun onPause() { super.onPause(); game.suspendGame() }
+    override fun onDestroy() { game.dispose(); super.onDestroy() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) window.decorView.systemUiVisibility = 5894
@@ -50,6 +54,16 @@ private class GameView(private val host: Activity) : View(host) {
     private var previousKills = 0
     private var previousMagnet = 0f
     private var flashUntil = 0f
+    private var statsOpen = false
+    private var lastScore = 0
+    private val fxRandom = Random(197)
+    private data class Spark(var x:Float,var y:Float,var vx:Float,var vy:Float,var life:Float,val color:Int)
+    private val sparks = ArrayList<Spark>()
+    private var tone: ToneGenerator? = null
+    private val heavy = Typeface.create("sans-serif", Typeface.BOLD)
+    private val regular = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val eyeSides = floatArrayOf(-1f,1f)
+    fun dispose() { tone?.release(); tone=null }
     private var game: Arena? = null
     private var paused = false
     private var lastTime = 0L
@@ -77,14 +91,34 @@ private class GameView(private val host: Activity) : View(host) {
     private fun start() {
         saveOptions(); releaseControls()
         game = Arena(difficulty, name, skin, royale = royale)
-        finalized = false; previousKills = 0; previousMagnet = 0f; flashUntil = 0f
+        finalized = false; previousKills = 0; previousMagnet = 0f; flashUntil = 0f; lastScore = game!!.player.score; sparks.clear()
         rank = game!!.leaderboard(); nextRank = 0f
         paused = false; accumulator = 0f; lastTime = 0L; invalidate()
     }
     private fun persistRecord() { prefs.edit().putInt("record",record).apply() }
-    private fun cue() {
-        if (sound) playSoundEffect(SoundEffectConstants.CLICK)
+    private fun cue(kind:Int=0) {
+        if (sound) {
+            try {
+                if(tone==null) tone=ToneGenerator(AudioManager.STREAM_MUSIC,35)
+                val note=when(kind){1->ToneGenerator.TONE_PROP_ACK;2->ToneGenerator.TONE_PROP_BEEP2;3->ToneGenerator.TONE_PROP_NACK;else->ToneGenerator.TONE_PROP_BEEP}
+                tone?.startTone(note,if(kind==0) 45 else 100)
+            } catch(_:RuntimeException) { playSoundEffect(SoundEffectConstants.CLICK) }
+        }
         if (haptics) performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+    }
+    private fun burst(p:Snake,count:Int) {
+        repeat(count) {
+            if(sparks.size>=100) return
+            val angle=fxRandom.nextFloat()*6.283185f
+            val speed=30f+fxRandom.nextFloat()*90f
+            sparks.add(Spark(p.x,p.y,cos(angle)*speed,sin(angle)*speed,.3f+fxRandom.nextFloat()*.4f,skins[p.skin]))
+        }
+    }
+    private fun updateSparks(dt:Float) {
+        for(i in sparks.lastIndex downTo 0) {
+            val p=sparks[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt
+            if(p.life<=0f) sparks.removeAt(i)
+        }
     }
     private fun finish(a: Arena) {
         if (finalized) return
@@ -94,7 +128,7 @@ private class GameView(private val host: Activity) : View(host) {
         if (a.won) wins++
         prefs.edit().putInt("record",record).putInt("games",gamesPlayed).putInt("kills",totalKills)
             .putInt("wins",wins).putInt("bestKills",bestKills).putInt("bestTime",bestTime).apply()
-        releaseControls(); cue()
+        releaseControls(); cue(if(a.won) 2 else 3)
     }
     private fun home() { persistRecord(); releaseControls(); game = null; paused = false; invalidate() }
     override fun onSizeChanged(width: Int, height: Int, oldw: Int, oldh: Int) {
@@ -104,7 +138,7 @@ private class GameView(private val host: Activity) : View(host) {
     private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = white, center: Boolean = false, bold: Boolean = true) {
         paint.style = Paint.Style.FILL; paint.color = color; paint.textSize = size
         paint.textAlign = if (center) Paint.Align.CENTER else Paint.Align.LEFT
-        paint.typeface = if (bold) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+        paint.typeface = if (bold) heavy else regular
         c.drawText(value, x, y, paint)
     }
     private fun box(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float = 16f) {
@@ -122,19 +156,21 @@ private class GameView(private val host: Activity) : View(host) {
         canvas.drawColor(dark)
         canvas.save(); canvas.scale(s,s)
         val a = game
-        if (a == null) drawMenu(canvas) else {
+        if (a == null) { drawMenu(canvas); if(statsOpen) drawStats(canvas) } else {
             if (!paused && a.player.alive && !a.won) {
                 val now = System.nanoTime()
                 if (lastTime != 0L) accumulator += ((now - lastTime) / 1e9).toFloat().coerceIn(0f,.066f)
                 lastTime = now
                 var steps = 0
                 while (accumulator >= Arena.STEP && steps < 4) {
-                    a.step(); accumulator -= Arena.STEP; steps++
+                    a.step(); updateSparks(Arena.STEP); accumulator -= Arena.STEP; steps++
                 }
                 if (a.elapsed >= nextRank) { rank = a.leaderboard(); nextRank = a.elapsed + .25f }
                 if (a.player.score > record) record = a.player.score
+                if(a.player.score > lastScore) burst(a.player, min(5,a.player.score-lastScore))
+                lastScore=a.player.score
                 if (a.player.kills > previousKills || (previousMagnet <= 0f && a.player.magnet > 0f)) {
-                    flashUntil = a.elapsed + .65f; cue()
+                    flashUntil = a.elapsed + .65f; burst(a.player,24); cue(if(a.player.kills>previousKills) 1 else 2)
                 }
                 previousKills = a.player.kills; previousMagnet = a.player.magnet
                 if (!a.player.alive || a.won) { rank = a.leaderboard(); finish(a) }
@@ -178,8 +214,22 @@ private class GameView(private val host: Activity) : View(host) {
         text(c,"BATTLE ROYALE",(middle+right)/2,y+390,12f,if(royale) dark else white,true)
         text(c,"SOUND "+if(sound) "ON" else "OFF",w*.28f,y+423,11f,if(sound) skins[1] else muted,true)
         text(c,"HAPTICS "+if(haptics) "ON" else "OFF",w*.72f,y+423,11f,if(haptics) skins[1] else muted,true)
-        text(c,"BEST "+record+"  •  WINS "+wins+"  •  KILLS "+totalKills,w/2,y+449,12f,muted,true)
+        text(c,"BEST "+record+" • STATS ›",w/2,y+449,13f,skins[1],true)
         button(c,"PLAY",y+480)
+    }
+    private fun drawStats(c:Canvas) {
+        box(c,0f,0f,w,h,0xCC10111B.toInt(),0f)
+        val y=h/2-171
+        box(c,20f,y,w-20,y+342,panel,24f)
+        text(c,"CAREER STATS",w/2,y+42,25f,white,true)
+        val rows=listOf("Completed games" to gamesPlayed,"Best score" to record,"Total kills" to totalKills,"Best kills" to bestKills,"Royal wins" to wins,"Longest run (s)" to bestTime)
+        for((i,row) in rows.withIndex()) {
+            val yy=y+81+i*30f
+            text(c,row.first,43f,yy,15f,muted)
+            paint.textAlign=Paint.Align.RIGHT
+            text(c,row.second.toString(),w-70,yy,15f,white,true)
+        }
+        button(c,"CLOSE",y+265)
     }
     private fun drawArena(c: Canvas, a: Arena) {
         val p = a.player
@@ -196,6 +246,16 @@ private class GameView(private val host: Activity) : View(host) {
         paint.color = 0xFFFF657A.toInt(); paint.strokeWidth = 6f
         c.drawRect(0f,0f,Arena.SIZE,Arena.SIZE,paint)
         paint.style = Paint.Style.FILL
+        if(a.safeInset>0f) {
+            val z=a.safeInset;val edge=Arena.SIZE-z
+            paint.color=0x44FF405A
+            c.drawRect(0f,0f,Arena.SIZE,z,paint)
+            c.drawRect(0f,edge,Arena.SIZE,Arena.SIZE,paint)
+            c.drawRect(0f,z,z,edge,paint)
+            c.drawRect(edge,z,Arena.SIZE,edge,paint)
+            paint.style=Paint.Style.STROKE;paint.color=0xFFFF657A.toInt();paint.strokeWidth=5f
+            c.drawRect(z,z,edge,edge,paint);paint.style=Paint.Style.FILL
+        }
         for (o in a.food) if (!o.eaten && o.x in l..r && o.y in t..b) {
             if (o.magnet) {
                 circle(c,o.x,o.y,13f,0xFF385678.toInt()); circle(c,o.x,o.y,8f,white)
@@ -205,6 +265,10 @@ private class GameView(private val host: Activity) : View(host) {
                 circle(c,o.x,o.y,3.8f,skins[o.color])
             }
         }
+        for(fx in sparks) if(fx.x in l..r && fx.y in t..b) {
+            val alpha=(fx.life*310).toInt().coerceIn(0,200)
+            circle(c,fx.x,fx.y,2f+fx.life*5f,(fx.color and 0x00FFFFFF) or (alpha shl 24))
+        }
         for (v in a.snakes) if (v.alive || v===p) {
             if(v.x !in l-140..r+140 || v.y !in t-140..b+140) {
                 if(v.body.none { it.x in l..r && it.y in t..b }) continue
@@ -213,11 +277,12 @@ private class GameView(private val host: Activity) : View(host) {
             path.reset(); path.moveTo(v.x,v.y)
             for(pt in v.body) path.lineTo(pt.x,pt.y)
             paint.style = Paint.Style.STROKE; paint.strokeJoin=Paint.Join.ROUND; paint.strokeCap=Paint.Cap.ROUND
+            paint.strokeWidth=v.radius*2+10; paint.color=(color and 0x00FFFFFF) or 0x22000000; c.drawPath(path,paint)
             paint.strokeWidth=v.radius*2+4; paint.color=0xFF10101C.toInt(); c.drawPath(path,paint)
             paint.strokeWidth=v.radius*2; paint.color=color; c.drawPath(path,paint)
             paint.strokeWidth=v.radius*.42f; paint.color=0x44FFFFFF; c.drawPath(path,paint)
             circle(c,v.x,v.y,v.radius,color)
-            for (side in floatArrayOf(-1f,1f)) {
+            for (side in eyeSides) {
                 val ex=v.x+cos(v.angle)*v.radius*.48f+cos(v.angle+1.57f)*v.radius*.52f*side
                 val ey=v.y+sin(v.angle)*v.radius*.48f+sin(v.angle+1.57f)*v.radius*.52f*side
                 circle(c,ex,ey,v.radius*.36f,white)
@@ -233,6 +298,10 @@ private class GameView(private val host: Activity) : View(host) {
                 circle(c,tx,ty,v.radius*.65f,0x55FFFFFF)
             }
             if(v.magnet>0) { paint.style=Paint.Style.STROKE;paint.color=0x6675DDFF;paint.strokeWidth=2f;c.drawCircle(v.x,v.y,125f,paint) }
+            if(rank.firstOrNull()===v) {
+                paint.style=Paint.Style.STROKE;paint.strokeWidth=2f;paint.color=skins[0]
+                c.drawCircle(v.x,v.y,v.radius+9f,paint)
+            }
             text(c,v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true)
         }
         c.restore()
@@ -268,7 +337,10 @@ private class GameView(private val host: Activity) : View(host) {
         } else text(c,"DRAG TO STEER",w-75,h-73,11f,muted,true)
         if(p.magnet>0f) text(c,"MAGNET "+ceil(p.magnet).toInt()+"s",w/2,108f,12f,skins[1],true)
         else if(p.shield>0f) text(c,"SPAWN SHIELD",w/2,108f,11f,skins[6],true)
-        text(c,"%02d:%02d".format(a.elapsed.toInt()/60,a.elapsed.toInt()%60)+" • "+a.aliveCount+" ALIVE",w/2,h-15,11f,muted,true)
+        val sec=a.elapsed.toInt()
+        val time=(sec/60).toString()+":"+(sec%60).toString().padStart(2,'0')
+        text(c,time+" • "+a.aliveCount+" ALIVE",w/2,h-15,11f,muted,true)
+        if(royale) text(c,if(a.zoneStartsIn>0) "ZONE CLOSES IN "+a.zoneStartsIn+"s" else "ZONE SHRINKING",w/2,126f,10f,0xFFFF879B.toInt(),true)
         if(a.elapsed < flashUntil) text(c,if(p.magnet>0f) "MAGNET!" else "NICE KILL!",w/2,h*.33f,22f,skins[0],true)
     }
     private fun drawMap(c:Canvas,a:Arena) {
@@ -281,6 +353,10 @@ private class GameView(private val host: Activity) : View(host) {
         }
         paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f;paint.color=muted
         c.drawCircle(x,y,rr,paint)
+        if(a.royale) {
+            val half=(.5f-a.safeInset/Arena.SIZE)*rr*1.35f
+            paint.color=0xFFFF657A.toInt(); c.drawRect(x-half,y-half,x+half,y+half,paint)
+        }
     }
     private fun drawOverlay(c:Canvas,a:Arena) {
         box(c,0f,0f,w,h,0xBB10111B.toInt(),0f)
@@ -288,7 +364,7 @@ private class GameView(private val host: Activity) : View(host) {
         box(c,20f,y,w-20,y+285,panel,24f)
         text(c,if(paused) "PAUSED" else if(a.won) "VICTORY!" else "GAME OVER",w/2,y+50,30f,white,true)
         text(c,"SCORE "+a.player.score+"   •   KILLS "+a.player.kills,w/2,y+82,15f,muted,true)
-        text(c,"BEST "+record+" • "+a.elapsed.toInt()+"s",w/2,y+107,14f,skins[0],true)
+        text(c,if(!paused && !a.won) a.lastDeathCause else "BEST "+record+" • "+a.elapsed.toInt()+"s",w/2,y+107,12f,skins[0],true)
         button(c,if(paused) "RESUME" else "PLAY AGAIN",y+130)
         button(c,"MAIN MENU",y+200,0xFF3B4260.toInt())
     }
@@ -304,6 +380,11 @@ private class GameView(private val host: Activity) : View(host) {
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if(a==null){
+                    if(statsOpen) {
+                        val top=h/2-171
+                        if(y in top+265..top+321) { statsOpen=false; invalidate() }
+                        return true
+                    }
                     val base=menuBase()
                     when{
                         y in base+174..base+216 && x in 32f..w-32 -> difficulty=((x-32)/((w-64)/3)).toInt().coerceIn(0,2)
@@ -316,6 +397,7 @@ private class GameView(private val host: Activity) : View(host) {
                         y in base+322..base+360 -> skin=round((x-w/2)/37f+3.5f).toInt().coerceIn(0,skins.lastIndex)
                         y in base+368..base+402 -> royale=x>w/2
                         y in base+404..base+432 -> { if(x<w/2) sound=!sound else haptics=!haptics }
+                        y in base+434..base+463 -> statsOpen=true
                         y in base+480..base+536 -> { cue(); start() }
                     }
                     saveOptions();invalidate()

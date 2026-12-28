@@ -52,6 +52,16 @@ class ArenaTest {
         a.step(1f)
         assertEquals(100,a.aliveCount)
     }
+    @Test fun safeZoneShrinksOnlyInRoyale() {
+        val a = Arena(0,"Test",0,Random(24),royale=true)
+        a.snakes.drop(2).forEach { it.alive=false }
+        a.player.x = Arena.SIZE/2
+        a.player.y = Arena.SIZE/2
+        a.step(36f)
+        // The timer is updated before collision resolution; this test uses a large step only to inspect zone math.
+        assertEquals(8.5f,a.safeInset,.001f)
+        assertEquals(0f,Arena(0,"Test",0,Random(24)).safeInset,0f)
+    }
     @Test fun leaderboardIsSorted() {
         val a = Arena(2,"Test",0,Random(25))
         assertTrue(a.leaderboard().zipWithNext().all { (x,y) -> x.score >= y.score })

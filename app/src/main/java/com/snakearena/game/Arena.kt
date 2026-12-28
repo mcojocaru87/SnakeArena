@@ -44,6 +44,10 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     val player: Snake
     val aliveCount: Int get() = snakes.count { it.alive }
     val won: Boolean get() = royale && player.alive && aliveCount == 1
+    val safeInset: Float get() = if (royale) ((elapsed-35f)*8.5f).coerceIn(0f,1960f) else 0f
+    val zoneStartsIn: Int get() = if(royale) ceil((35f-elapsed).coerceAtLeast(0f)).toInt() else 0
+    var lastDeathCause = ""
+        private set
     var elapsed = 0f
         private set
     private var respawnClock = 0f
@@ -129,7 +133,9 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
                 aim = atan2(interceptY-s.y,interceptX-s.x)
             }
         }
-        if (s.x < 180 || s.y < 180 || s.x > SIZE - 180 || s.y > SIZE - 180) aim = atan2(SIZE / 2 - s.y, SIZE / 2 - s.x)
+        val border = safeInset
+        if (s.x < border + 180 || s.y < border + 180 || s.x > SIZE - border - 180 || s.y > SIZE - border - 180)
+            aim = atan2(SIZE / 2 - s.y, SIZE / 2 - s.x)
         val probe = if (difficulty == 0) 48f else if (difficulty == 1) 90f else 135f
         var bestAngle = aim
         var bestCost = Float.MAX_VALUE
@@ -138,7 +144,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             val px = s.x + cos(a) * probe
             val py = s.y + sin(a) * probe
             var cost = abs(offset) * 30f + abs(wrap(a - s.angle)) * 12f
-            if (px < 65 || py < 65 || px > SIZE - 65 || py > SIZE - 65) cost += 2000f
+            if (px < border+65 || py < border+65 || px > SIZE-border-65 || py > SIZE-border-65) cost += 2000f
             nearby(px, py) { k ->
                 for (p in segments[k]) if (p.owner !== s && p.owner.alive) {
                     val d = distance2(px, py, p.x, p.y)
@@ -192,7 +198,8 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         // Resolve against one pre-movement body snapshot so iteration order does not decide deaths.
         deaths.clear()
         for (s in snakes) if (s.alive) {
-            if (s.x < s.radius || s.y < s.radius || s.x > SIZE - s.radius || s.y > SIZE - s.radius) {
+            val limit = safeInset + s.radius
+            if (s.x < limit || s.y < limit || s.x > SIZE - limit || s.y > SIZE - limit) {
                 deaths[s] = null; continue
             }
             if (s.shield > 0f) continue
@@ -221,6 +228,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         for ((s, killer) in deaths) {
             s.alive = false
+            if (s === player) lastDeathCause = if (killer != null) "Eliminated by "+killer.name else if(royale && safeInset > 0) "Outside the safe zone" else "Hit the arena border"
             if (killer != null) killer.kills++
             food.add(Orb(s.x, s.y, s.skin))
             for ((i, p) in s.body.withIndex()) if (i % 2 == 0) food.add(Orb(p.x, p.y, s.skin))
