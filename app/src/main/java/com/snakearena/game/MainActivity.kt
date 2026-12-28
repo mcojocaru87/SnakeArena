@@ -73,13 +73,14 @@ private class GameView(private val host: Activity) : View(host) {
     }
     private var runXp = 0
     private var previousPickups=0
+    private var previousRescues=0
     private var flashMessage=""
     private var cameraZoom=.82f
     private var fps=60f
     private val sizes=floatArrayOf(2800f,4200f,5600f)
     private val counts=intArrayOf(25,50,100)
     private val skinNames=arrayOf("Gold","Ice","Lime","Candy","Amethyst","Flame","Mint","Pearl","Ruby","Ocean","Solar","Galaxy")
-    private var difficulty = prefs.getInt("difficulty", 1).coerceIn(0, 2)
+    private var difficulty = prefs.getInt("difficulty", 0).coerceIn(0, 2)
     private var record = prefs.getInt("record", 0)
     private var royale = prefs.getBoolean("royale", false)
     private var sound = prefs.getBoolean("sound", true)
@@ -129,8 +130,8 @@ private class GameView(private val host: Activity) : View(host) {
     private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).apply() }
     private fun start() {
         saveOptions(); releaseControls()
-        game = Arena(difficulty, name, skin, royale = royale, worldSize=sizes[sizeIndex], participantCount=counts[countIndex])
-        runXp=0;previousPickups=0;cameraZoom=.82f;fps=60f;runBestPlace=101
+        game = Arena(difficulty, name, skin, royale = royale, worldSize=sizes[sizeIndex], participantCount=counts[countIndex], friendly=difficulty==0 && !royale)
+        runXp=0;previousPickups=0;previousRescues=0;cameraZoom=.82f;fps=60f;runBestPlace=101
         finalized = false; previousKills = 0; previousMagnet = 0f; flashUntil = 0f; lastScore = game!!.player.score; sparks.clear()
         rank = game!!.leaderboard(); nextRank = 0f
         paused = false; accumulator = 0f; lastTime = 0L; invalidate()
@@ -219,10 +220,17 @@ private class GameView(private val host: Activity) : View(host) {
                 lastScore=a.player.score
                 if(a.player.kills>previousKills || a.player.pickups>previousPickups) {
                     flashUntil=a.elapsed+1.15f
-                    flashMessage=if(a.player.kills>previousKills) "NICE KILL!" else a.player.lastPower.name+"!"
+                    flashMessage=if(a.player.kills>previousKills) "NICE MOVE!" else a.player.lastPower.name+"!"
                     if(quality) burst(a.player,24)
                     cue(if(a.player.kills>previousKills) 1 else 2)
                 }
+                if(a.rescueCount>previousRescues) {
+                    flashUntil=a.elapsed+1.6f
+                    flashMessage="SECOND CHANCE!"
+                    if(quality)burst(a.player,24)
+                    releaseControls();cue(2)
+                }
+                previousRescues=a.rescueCount
                 previousPickups=a.player.pickups
                 previousKills = a.player.kills; previousMagnet = a.player.magnet
                 if (!a.player.alive || a.won) { rank = a.leaderboard(); if(a.won)runBestPlace=1;finish(a) }
@@ -242,7 +250,7 @@ private class GameView(private val host: Activity) : View(host) {
         text(c,"A R E N A",w/2,y+78,29f,skins[0],true)
         text(c,counts[countIndex].toString()+" SNAKES • OFFLINE BATTLE",w/2,y+108,12f,muted,true)
         box(c,20f,y+135,w-20,y+466,panel,24f)
-        text(c,"DIFFICULTY",w/2,y+163,12f,muted,true)
+        text(c,if(difficulty==0 && !royale) "EASY • 3 SECOND CHANCES" else "DIFFICULTY",w/2,y+163,12f,muted,true)
         for(i in 0..2) {
             val left = 32f + i*(w-64)/3
             val right = 32f + (i+1)*(w-64)/3 - 4
@@ -311,10 +319,10 @@ private class GameView(private val host: Activity) : View(host) {
         button(c,"DONE",y+366)
     }
     private fun drawHelp(c:Canvas) {
-        val y=modal(c,"HOW TO PLAY",350f)
-        val lines=listOf("Drag anywhere to steer your snake.","Hold BOOST to speed up (costs score).","Eat orbs to grow. Avoid bodies and borders.","Magnet / Mega: pull nearby food.","Shield: temporary collision protection.","Speed: faster movement. 2X: double food.","Royale: stay inside the shrinking zone.")
+        val y=modal(c,"HOW TO PLAY",375f)
+        val lines=listOf("Drag anywhere to steer your snake.","Hold BOOST to speed up (costs score).","Eat orbs to grow. Avoid bodies and borders.","Magnet / Mega: pull nearby food.","Shield: temporary collision protection.","Speed: faster movement. 2X: double food.","Royale: stay inside the shrinking zone.","Easy Endless: 3 rescues, slower pace.")
         for((i,line) in lines.withIndex())text(c,line,w/2,y+78+i*25f,12f,white,true)
-        button(c,"GOT IT",y+276)
+        button(c,"GOT IT",y+301)
     }
     private fun drawAchievements(c:Canvas) {
         val y=modal(c,"ACHIEVEMENTS",490f)
@@ -474,6 +482,10 @@ private class GameView(private val host: Activity) : View(host) {
         }
         if(active.isNotBlank())text(c,active,w/2,108f,10f,skins[1],true)
         if(fpsDisplay)text(c,fps.toInt().toString()+" FPS",10f,28f,11f,skins[2])
+        if(a.assisted) {
+            text(c,"CHANCES "+a.rescuesLeft+"/3",w/2,126f,11f,skins[6],true)
+            if(a.nearWall)text(c,"TURN AWAY FROM THE EDGE",w/2,h-135,13f,skins[0],true)
+        }
         val sec=a.elapsed.toInt()
         val time=(sec/60).toString()+":"+(sec%60).toString().padStart(2,'0')
         text(c,time+" • "+a.aliveCount+" ALIVE",w/2,h-15,11f,muted,true)
@@ -499,8 +511,9 @@ private class GameView(private val host: Activity) : View(host) {
         box(c,0f,0f,w,h,0xBB10111B.toInt(),0f)
         val y=h/2-140
         box(c,20f,y,w-20,y+285,panel,24f)
-        text(c,if(paused) "PAUSED" else if(a.won) "VICTORY!" else "GAME OVER",w/2,y+50,30f,white,true)
+        text(c,if(paused) "PAUSED" else if(a.won) "VICTORY!" else if(a.assisted) "WELL PLAYED!" else "GAME OVER",w/2,y+50,30f,white,true)
         text(c,"SCORE "+a.player.score+"   •   KILLS "+a.player.kills,w/2,y+82,15f,muted,true)
+        if(a.assisted && !paused) text(c,"Survived "+a.elapsed.toInt()+"s • Every run counts",w/2,y+124,10f,muted,true)
         text(c,if(!paused) (if(a.won) "VICTORY" else a.lastDeathCause)+"  •  +"+runXp+" XP" else "BEST "+record,w/2,y+107,12f,skins[0],true)
         button(c,if(paused) "RESUME" else "PLAY AGAIN",y+130)
         button(c,"MAIN MENU",y+200,0xFF3B4260.toInt())
@@ -550,8 +563,8 @@ private class GameView(private val host: Activity) : View(host) {
                         saveOptions();invalidate();return true
                     }
                     if(showHelp) {
-                        val top=h/2-175
-                        if(y in top+276..top+332)showHelp=false
+                        val top=h/2-187.5f
+                        if(y in top+301..top+357)showHelp=false
                         invalidate();return true
                     }
                     val base=menuBase()
