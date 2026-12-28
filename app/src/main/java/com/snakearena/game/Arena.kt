@@ -4,13 +4,21 @@ import kotlin.math.*
 import kotlin.random.Random
 
 internal data class Point(val x: Float, val y: Float)
-internal data class Orb(val x: Float, val y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false)
+internal enum class Power { FOOD, MAGNET, SHIELD, SPEED, DOUBLE, MEGA }
+internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD)
 internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float, var y: Float, var angle: Float, var score: Int) {
     var desired = angle
     var kills = 0
     var alive = true
     var boosting = false
     var magnet = 0f
+    var mega = 0f
+    var speedPower = 0f
+    var doublePoints = 0f
+    var lastPower = Power.FOOD
+    var pickups = 0
+    var orbitDirection = if(id % 2 == 0) 1f else -1f
+    val reach: Float get() = if(mega>0f) 200f else if(magnet>0f) 125f else radius+9f
     var aiClock = 0f
     var boostCost = 0f
     var shield = 2.5f
@@ -23,7 +31,7 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
         for (i in 1..length) body.addLast(Point(x - cos(angle) * i * 7f, y - sin(angle) * i * 7f))
     }
 }
-internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false) {
+internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false, val worldSize: Float = SIZE, val participantCount: Int = COUNT) {
     companion object {
         const val SIZE = 4200f
         const val COUNT = 100
@@ -37,14 +45,17 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     private var segmentUsed = 0
     private val offsets = floatArrayOf(0f, .55f, -.55f, 1.1f, -1.1f, 1.7f, -1.7f, 2.7f, -2.7f)
     private val deaths = LinkedHashMap<Snake, Snake?>()
-    private val segments = Array(GRID * GRID) { ArrayList<Segment>() }
-    private val foodGrid = Array(GRID * GRID) { ArrayList<Orb>() }
+    init { require(worldSize in 2800f..5600f && participantCount in 2..100) }
+    private val gridSize = ceil(worldSize/CELL).toInt()
+    private val targetFood = (2100f * worldSize * worldSize / (SIZE*SIZE)).toInt()
+    private val segments = Array(gridSize * gridSize) { ArrayList<Segment>() }
+    private val foodGrid = Array(gridSize * gridSize) { ArrayList<Orb>() }
     val snakes = ArrayList<Snake>()
     val food = ArrayList<Orb>()
     val player: Snake
     val aliveCount: Int get() = snakes.count { it.alive }
     val won: Boolean get() = royale && player.alive && aliveCount == 1
-    val safeInset: Float get() = if (royale) ((elapsed-35f)*8.5f).coerceIn(0f,1960f) else 0f
+    val safeInset: Float get() = if (royale) ((elapsed-35f)*(worldSize/SIZE)*8.5f).coerceIn(0f,worldSize/2-140f) else 0f
     val zoneStartsIn: Int get() = if(royale) ceil((35f-elapsed).coerceAtLeast(0f)).toInt() else 0
     var lastDeathCause = ""
         private set
@@ -52,13 +63,13 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         private set
     private var respawnClock = 0f
     init {
-        player = Snake(0, playerName, skin, SIZE / 2, SIZE / 2, -1.57f, 12)
+        player = Snake(0, playerName, skin, worldSize / 2, worldSize / 2, -1.57f, 12)
         player.seedBody()
         snakes.add(player)
-        for (i in 1 until COUNT) snakes.add(spawn(i))
-        repeat(2100) { food.add(randomOrb()) }
+        for (i in 1 until participantCount) snakes.add(spawn(i))
+        repeat(targetFood) { food.add(randomOrb()) }
     }
-    private fun randomPos() = 260f + rng.nextFloat() * (SIZE - 520f)
+    private fun randomPos() = 260f + rng.nextFloat() * (worldSize - 520f)
     private fun spawn(id: Int): Snake {
         var x = randomPos()
         var y = randomPos()
@@ -67,24 +78,34 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             val cx = randomPos(); val cy = randomPos()
             var clearance = Float.MAX_VALUE
             for (other in snakes) if (other.alive) {
-                clearance = min(clearance, distance2(cx, cy, other.x, other.y))
-                for (p in other.body) clearance = min(clearance, distance2(cx, cy, p.x, p.y))
+                val headDistance=distance2(cx,cy,other.x,other.y)
+                clearance = min(clearance,headDistance)
+                val possibleReach=other.body.size*7f+sqrt(clearance)
+                if(headDistance <= possibleReach*possibleReach) {
+                    var i=0
+                    for(p in other.body) { if(i++ % 3 == 0) clearance=min(clearance,distance2(cx,cy,p.x,p.y)) }
+                }
             }
             if (clearance > best) { best = clearance; x = cx; y = cy }
         }
         val s = Snake(id, names[(id - 1) % names.size] + if (id > names.size) " " + ((id - 1) / names.size + 1) else "",
-            1 + id % 7, x, y, rng.nextFloat() * 6.283185f, rng.nextInt(16, 150))
+            1 + id % 11, x, y, rng.nextFloat() * 6.283185f, rng.nextInt(16, 150))
         s.seedBody()
         return s
     }
-    private fun randomOrb() = Orb(30f + rng.nextFloat() * (SIZE - 60f), 30f + rng.nextFloat() * (SIZE - 60f), rng.nextInt(8), rng.nextInt(160) == 0)
+    private fun randomOrb(): Orb {
+        val margin=safeInset+30f
+        val span=(worldSize-2*margin).coerceAtLeast(1f)
+        val power=when(rng.nextInt(320)){0,1->Power.MAGNET;2->Power.SHIELD;3->Power.SPEED;4->Power.DOUBLE;5->Power.MEGA;else->Power.FOOD}
+        return Orb(margin+rng.nextFloat()*span,margin+rng.nextFloat()*span,rng.nextInt(12),power==Power.MAGNET,power=power)
+    }
     private fun distance2(x: Float, y: Float, a: Float, b: Float): Float { val dx = x - a; val dy = y - b; return dx * dx + dy * dy }
-    private fun index(v: Float) = (v / CELL).toInt().coerceIn(0, GRID - 1)
-    private fun bucket(x: Float, y: Float) = index(y) * GRID + index(x)
+    private fun index(v: Float) = (v / CELL).toInt().coerceIn(0, gridSize - 1)
+    private fun bucket(x: Float, y: Float) = index(y) * gridSize + index(x)
     private inline fun nearby(x: Float, y: Float, range: Int = 1, action: (Int) -> Unit) {
         val cx = index(x); val cy = index(y)
-        for (j in max(0, cy - range)..min(GRID - 1, cy + range))
-            for (i in max(0, cx - range)..min(GRID - 1, cx + range)) action(j * GRID + i)
+        for (j in max(0, cy - range)..min(gridSize - 1, cy + range))
+            for (i in max(0, cx - range)..min(gridSize - 1, cx + range)) action(j * gridSize + i)
     }
     private fun rebuild() {
         segments.forEach { it.clear() }
@@ -109,7 +130,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         var best = Float.MAX_VALUE
         nearby(s.x, s.y, 3) { k ->
             for (o in foodGrid[k]) if (!o.eaten) {
-                val d = distance2(s.x, s.y, o.x, o.y) * if (o.magnet) .4f else 1f
+                val d = distance2(s.x, s.y, o.x, o.y) * if (o.power!=Power.FOOD) .4f else 1f
                 if (d < best) { best = d; nearest = o }
             }
         }
@@ -128,14 +149,22 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             val enemy = targetSnake
             if (enemy != null) {
                 val lead = if (difficulty == 2) 125f else 70f
-                val interceptX = enemy.x + cos(enemy.angle) * lead
-                val interceptY = enemy.y + sin(enemy.angle) * lead
-                aim = atan2(interceptY-s.y,interceptX-s.x)
+                val distance=sqrt(bestTarget)
+                if(difficulty==2 && s.score>enemy.score*1.35f && distance<260f && s.length>=24) {
+                    // Orbit around smaller opponents; tangent plus radial correction.
+                    val radial=atan2(s.y-enemy.y,s.x-enemy.x)
+                    val targetRadius=(85f+enemy.radius*2).coerceAtMost(160f)
+                    aim=radial+s.orbitDirection*PI.toFloat()/2f+s.orbitDirection*((distance-targetRadius)/targetRadius).coerceIn(-.8f,.8f)
+                } else {
+                    val interceptX=enemy.x+cos(enemy.angle)*lead
+                    val interceptY=enemy.y+sin(enemy.angle)*lead
+                    aim=atan2(interceptY-s.y,interceptX-s.x)
+                }
             }
         }
         val border = safeInset
-        if (s.x < border + 180 || s.y < border + 180 || s.x > SIZE - border - 180 || s.y > SIZE - border - 180)
-            aim = atan2(SIZE / 2 - s.y, SIZE / 2 - s.x)
+        if (s.x < border + 180 || s.y < border + 180 || s.x > worldSize - border - 180 || s.y > worldSize - border - 180)
+            aim = atan2(worldSize / 2 - s.y, worldSize / 2 - s.x)
         val probe = if (difficulty == 0) 48f else if (difficulty == 1) 90f else 135f
         var bestAngle = aim
         var bestCost = Float.MAX_VALUE
@@ -144,11 +173,19 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             val px = s.x + cos(a) * probe
             val py = s.y + sin(a) * probe
             var cost = abs(offset) * 30f + abs(wrap(a - s.angle)) * 12f
-            if (px < border+65 || py < border+65 || px > SIZE-border-65 || py > SIZE-border-65) cost += 2000f
+            if (px < border+65 || py < border+65 || px > worldSize-border-65 || py > worldSize-border-65) cost += 2000f
             nearby(px, py) { k ->
                 for (p in segments[k]) if (p.owner !== s && p.owner.alive) {
                     val d = distance2(px, py, p.x, p.y)
                     if (d < 65f * 65f) cost += (65f - sqrt(d)) * (if (s.personality == 3) 4f else 2f)
+                }
+            }
+            // Check the near part of the predicted path as well as its end.
+            val nx=s.x+cos(a)*probe*.5f;val ny=s.y+sin(a)*probe*.5f
+            nearby(nx,ny) { k ->
+                for(p in segments[k]) if(p.owner!==s && p.owner.alive) {
+                    val d=distance2(nx,ny,p.x,p.y)
+                    if(d<40f*40f) cost+=(40f-sqrt(d))*5f
                 }
             }
             if (cost < bestCost) { bestCost = cost; bestAngle = a }
@@ -172,13 +209,16 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             val turn = if (s === player) 5.3f else 3.2f + difficulty * .6f
             s.angle += wrap(s.desired - s.angle).coerceIn(-turn * dt, turn * dt)
             val boost = s.boosting && s.score > 12
-            val speed = if (boost) 300f else if (s === player) 172f else 148f + 11f * difficulty
+            val speed = (if (boost) 300f else if (s === player) 172f else 148f + 11f * difficulty) * if(s.speedPower>0f) 1.30f else 1f
             s.x += cos(s.angle) * speed * dt
             s.y += sin(s.angle) * speed * dt
             val first = s.body.firstOrNull()
             if (first == null || distance2(s.x, s.y, first.x, first.y) >= 49f) s.body.addFirst(Point(s.x, s.y))
             while (s.body.size > s.length) s.body.removeLast()
             s.magnet = (s.magnet - dt).coerceAtLeast(0f)
+            s.mega=(s.mega-dt).coerceAtLeast(0f)
+            s.speedPower=(s.speedPower-dt).coerceAtLeast(0f)
+            s.doublePoints=(s.doublePoints-dt).coerceAtLeast(0f)
             if (boost) {
                 s.boostCost += dt * 5f
                 if (s.boostCost >= 1f) {
@@ -187,11 +227,28 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
                     if (tail != null && rng.nextBoolean()) food.add(Orb(tail.x, tail.y, s.skin))
                 }
             }
-            val reach = if (s.magnet > 0f) 125f else s.radius + 9f
-            nearby(s.x, s.y, if (s.magnet > 0) 2 else 1) { k ->
-                for (o in foodGrid[k]) if (!o.eaten && distance2(s.x, s.y, o.x, o.y) <= reach * reach) {
-                    o.eaten = true
-                    if (o.magnet) s.magnet = 8f else s.score += 2
+            val reach=s.reach
+            nearby(s.x,s.y,ceil(reach/CELL).toInt()) { k ->
+                for(o in foodGrid[k]) if(!o.eaten) {
+                    val d2=distance2(s.x,s.y,o.x,o.y)
+                    if(d2>reach*reach) continue
+                    val bite=s.radius+9f
+                    if(o.power==Power.FOOD && d2>bite*bite && dt<=.1f) {
+                        val d=sqrt(d2).coerceAtLeast(.01f)
+                        val pull=min(d,dt*(if(s.mega>0f) 650f else 420f))
+                        o.x+=(s.x-o.x)*pull/d;o.y+=(s.y-o.y)*pull/d
+                        continue
+                    }
+                    o.eaten=true
+                    when(o.power) {
+                        Power.FOOD -> s.score+=if(s.doublePoints>0f) 4 else 2
+                        Power.MAGNET -> s.magnet=8f
+                        Power.MEGA -> s.mega=6f
+                        Power.SPEED -> s.speedPower=8f
+                        Power.SHIELD -> s.shield=5f
+                        Power.DOUBLE -> s.doublePoints=12f
+                    }
+                    if(o.power!=Power.FOOD) { s.lastPower=o.power;s.pickups++ }
                 }
             }
         }
@@ -199,7 +256,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         deaths.clear()
         for (s in snakes) if (s.alive) {
             val limit = safeInset + s.radius
-            if (s.x < limit || s.y < limit || s.x > SIZE - limit || s.y > SIZE - limit) {
+            if (s.x < limit || s.y < limit || s.x > worldSize - limit || s.y > worldSize - limit) {
                 deaths[s] = null; continue
             }
             if (s.shield > 0f) continue
@@ -234,13 +291,18 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             for ((i, p) in s.body.withIndex()) if (i % 2 == 0) food.add(Orb(p.x, p.y, s.skin))
         }
         food.removeAll { it.eaten }
-        while (food.size < 2100) food.add(randomOrb())
+        if(royale && safeInset>0f) { val z=safeInset;food.removeAll { it.x<z || it.y<z || it.x>worldSize-z || it.y>worldSize-z } }
+        val safeFood=if(royale) max(120,(targetFood*(1f-2f*safeInset/worldSize).pow(2)).toInt()) else targetFood
+        while (food.size < safeFood) food.add(randomOrb())
         // Cap food even after chains of large deaths.
-        if (food.size > 4200) food.subList(0, food.size - 4200).clear()
+        if (food.size > targetFood*2) food.subList(0, food.size-targetFood*2).clear()
         respawnClock += dt
         if (respawnClock >= 1f) {
             respawnClock = 0f
-            if (!royale) for (i in 1 until snakes.size) if (!snakes[i].alive) snakes[i] = spawn(i)
+            if (!royale) {
+                var count=0
+                for(i in 1 until snakes.size) if(!snakes[i].alive) { snakes[i]=spawn(i);if(++count>=8)break }
+            }
         }
     }
     fun leaderboard(): List<Snake> = snakes.filter { it.alive }.sortedByDescending { it.score }

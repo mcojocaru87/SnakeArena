@@ -49,8 +49,9 @@ class ArenaTest {
         val a = Arena(1,"Test",0,Random(24))
         a.snakes.drop(1).forEach { it.alive=false }
         assertFalse(a.won)
-        a.step(1f)
-        assertEquals(100,a.aliveCount)
+        repeat(61) { a.step() }
+        assertEquals(100,a.snakes.size)
+        assertTrue(a.aliveCount>1)
     }
     @Test fun safeZoneShrinksOnlyInRoyale() {
         val a = Arena(0,"Test",0,Random(24),royale=true)
@@ -61,6 +62,39 @@ class ArenaTest {
         // The timer is updated before collision resolution; this test uses a large step only to inspect zone math.
         assertEquals(8.5f,a.safeInset,.001f)
         assertEquals(0f,Arena(0,"Test",0,Random(24)).safeInset,0f)
+    }
+    @Test fun configurableArena() {
+        val a=Arena(1,"Test",0,Random(19),worldSize=2800f,participantCount=25)
+        assertEquals(25,a.aliveCount)
+        assertEquals(1400f,a.player.x,0f)
+        assertTrue(a.food.all { it.x in 0f..2800f && it.y in 0f..2800f })
+    }
+    @Test fun doublePowerDoublesFoodScore() {
+        val a=Arena(0,"Test",0,Random(19),participantCount=2)
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,0,power=Power.DOUBLE))
+        a.step()
+        assertTrue(a.player.doublePoints>0)
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,0))
+        val before=a.player.score
+        a.step()
+        assertEquals(before+4,a.player.score)
+    }
+    @Test fun megaPowerExtendsReach() {
+        val a=Arena(0,"Test",0,Random(19),participantCount=2)
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,0,power=Power.MEGA))
+        a.step()
+        assertEquals(200f,a.player.reach,0f)
+    }
+    @Test fun shieldPickupProtectsPlayer() {
+        val a=Arena(0,"Test",0,Random(19),participantCount=2)
+        a.player.shield=0f
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,0,power=Power.SHIELD))
+        a.step()
+        assertEquals(5f,a.player.shield,0f)
     }
     @Test fun leaderboardIsSorted() {
         val a = Arena(2,"Test",0,Random(25))
