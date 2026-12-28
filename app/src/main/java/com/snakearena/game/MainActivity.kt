@@ -7,8 +7,6 @@ import android.graphics.*
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
-import android.media.AudioManager
-import android.media.ToneGenerator
 import kotlin.random.Random
 import android.view.*
 import android.widget.EditText
@@ -145,11 +143,10 @@ private class GameView(private val host: Activity) : View(host) {
     private val fxRandom = Random(197)
     private data class Spark(var x:Float,var y:Float,var vx:Float,var vy:Float,var life:Float,val color:Int)
     private val sparks = ArrayList<Spark>()
-    private var tone: ToneGenerator? = null
     private val heavy = Typeface.create("sans-serif", Typeface.BOLD)
     private val regular = Typeface.create("sans-serif", Typeface.NORMAL)
     private val eyeSides = floatArrayOf(-1f,1f)
-    fun dispose() { audio.release(); tone?.release(); tone=null }
+    fun dispose() { audio.release() }
     private var game: Arena? = null
     private var paused = false
     private var lastTime = 0L
@@ -170,7 +167,7 @@ private class GameView(private val host: Activity) : View(host) {
     fun suspendGame() {
         if (game?.player?.alive == true && game?.won != true) paused = true
         persistRecord()
-        audio.stopMusic()
+        audio.silence()
         releaseControls(); lastTime = 0L; invalidate()
     }
     private fun releaseControls() { steerId = -1; boostId = -1; game?.player?.boosting = false }
@@ -209,7 +206,7 @@ private class GameView(private val host: Activity) : View(host) {
         invalidate()
     }
     private fun start() {
-        saveOptions(); releaseControls()
+        audio.silence();saveOptions(); releaseControls()
         game = Arena(if(practice) 0 else difficulty, name, skin, royale = royale && !practice, worldSize=sizes[sizeIndex], participantCount=if(practice) 25 else counts[countIndex], friendly=difficulty==0 && !royale, practice=practice, adaptive=adaptive, specials=specials)
         camX=game!!.player.x;camY=game!!.player.y
         runXp=0;previousPickups=0;previousRescues=0;cameraZoom=.82f;fps=60f;runBestPlace=101
@@ -241,10 +238,11 @@ private class GameView(private val host: Activity) : View(host) {
     private fun finish(a: Arena) {
         if (finalized) return
         finalized = true
-        gamesPlayed++; totalKills += a.player.kills
+        gamesPlayed=(gamesPlayed.toLong()+1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        totalKills=(totalKills.toLong()+a.player.kills).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         bestKills = max(bestKills,a.player.kills); bestTime = max(bestTime,a.elapsed.toInt())
-        if (a.won) wins++
-        if(runBestPlace<=3)podiums++
+        if (a.won && wins<Int.MAX_VALUE) wins++
+        if(runBestPlace<=3 && podiums<Int.MAX_VALUE)podiums++
         bestPlace=min(bestPlace,runBestPlace)
         runXp=(a.player.score/4+a.player.kills*20+a.elapsed.toInt()/5+if(a.won) 150 else 0).coerceIn(0,5000)
         xp=(xp.toLong()+runXp).coerceAtMost(Int.MAX_VALUE.toLong()-250L).toInt()
@@ -252,7 +250,7 @@ private class GameView(private val host: Activity) : View(host) {
             .putInt("wins",wins).putInt("bestKills",bestKills).putInt("bestTime",bestTime).putInt("xp",xp).putInt("bestPlace",bestPlace).putInt("podiums",podiums).apply()
         audio.stopMusic();releaseControls(); cue(if(a.won) 6 else 3)
     }
-    private fun home() { audio.stopMusic();persistRecord(); releaseControls(); game = null; paused = false; invalidate() }
+    private fun home() { audio.silence();persistRecord(); releaseControls(); game = null; paused = false; invalidate() }
     override fun onSizeChanged(width: Int, height: Int, oldw: Int, oldh: Int) {
         s = min(width / 360f, height / 560f).coerceAtLeast(.1f)
         w = width / s; h = height / s
@@ -298,7 +296,7 @@ private class GameView(private val host: Activity) : View(host) {
                     recordCelebrated=true;flashMessage="NEW PERSONAL BEST!";flashUntil=a.elapsed+1.6f
                     persistRecord();if(sound)audio.effect(6)
                 }
-                if(a.collectedFood>lastFood && a.elapsed-lastFoodSound>=.22f) {
+                if(a.collectedFood>lastFood && a.elapsed-lastFoodSound>=.45f && a.elapsed>=flashUntil) {
                     lastFoodSound=a.elapsed;if(sound)audio.effect(4)
                 }
                 lastFood=a.collectedFood

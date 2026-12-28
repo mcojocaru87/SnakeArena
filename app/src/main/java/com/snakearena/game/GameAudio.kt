@@ -9,8 +9,8 @@ import kotlin.math.*
 internal class GameAudio {
     private val rate=16000
     private var music:AudioTrack?=null
-    private var cue:AudioTrack?=null
-    private val cueData=HashMap<Int,ShortArray>()
+    private val cues=HashMap<Int,AudioTrack>()
+    private var activeCue:AudioTrack?=null
     private val tracks=HashMap<Int,ShortArray>()
     private fun track(data:ShortArray):AudioTrack? {
         var result:AudioTrack?=null
@@ -19,7 +19,7 @@ internal class GameAudio {
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(data.size*2).build()
-            if(result.state!=AudioTrack.STATE_INITIALIZED || result.write(data,0,data.size)!=data.size){result.release();null}else result
+            if(result.state==AudioTrack.STATE_UNINITIALIZED || result.write(data,0,data.size)!=data.size || result.state!=AudioTrack.STATE_INITIALIZED){result.release();null}else result
         } catch(_:Exception){result?.release();null}
     }
     private fun notes(pitches:IntArray,seconds:Double,volume:Double):ShortArray {
@@ -35,8 +35,9 @@ internal class GameAudio {
     }
     fun effect(kind:Int) {
         try {
-            cue?.release();cue=null
-            val data=cueData.getOrPut(kind){
+            activeCue?.let { it.pause();it.reloadStaticData() }
+            activeCue=null
+            val next=cues[kind] ?: track(
                 when(kind){
                     1->notes(intArrayOf(72,79),.075,.23)
                     2->notes(intArrayOf(72,76,81),.075,.22)
@@ -46,9 +47,10 @@ internal class GameAudio {
                     6->notes(intArrayOf(72,76,79,84),.12,.22)
                     else->notes(intArrayOf(76),.05,.16)
                 }
-            }
-            cue=track(data);cue?.play()
-        }catch(_:Exception){cue?.release();cue=null}
+            )?.also{cues[kind]=it}
+            activeCue=next
+            next?.play()
+        }catch(_:Exception){activeCue=null}
     }
     fun startMusic(theme:Int) {
         stopMusic()
@@ -69,5 +71,6 @@ internal class GameAudio {
         }catch(_:Exception){stopMusic()}
     }
     fun stopMusic(){music?.release();music=null}
-    fun release(){stopMusic();cue?.release();cue=null;cueData.clear();tracks.clear()}
+    fun silence(){stopMusic();try{activeCue?.let{it.pause();it.reloadStaticData()}}catch(_:Exception){};activeCue=null}
+    fun release(){silence();cues.values.forEach{it.release()};cues.clear();tracks.clear()}
 }
