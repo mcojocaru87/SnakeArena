@@ -13,6 +13,8 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
     var magnet = 0f
     var aiClock = 0f
     var boostCost = 0f
+    var shield = 2.5f
+    val personality = id % 4
     val body = ArrayDeque<Point>()
     val radius: Float get() = 8f + min(12f, sqrt(score.toFloat()) * .35f)
     val length: Int get() = (10 + score / 5).coerceIn(10, 180)
@@ -21,7 +23,7 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
         for (i in 1..length) body.addLast(Point(x - cos(angle) * i * 7f, y - sin(angle) * i * 7f))
     }
 }
-internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default) {
+internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false) {
     companion object {
         const val SIZE = 4200f
         const val COUNT = 100
@@ -30,12 +32,18 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         const val STEP = 1f / 60f
         val names = listOf("Nova", "Viper", "Blaze", "Orbit", "Echo", "Frost", "Ninja", "Pixel", "Rex", "Shadow", "Luna", "Titan", "Ziggy", "Bolt", "Onyx", "Jade")
     }
-    private data class Segment(val owner: Snake, val x: Float, val y: Float)
+    private class Segment(var owner: Snake, var x: Float, var y: Float)
+    private val segmentPool = ArrayList<Segment>()
+    private var segmentUsed = 0
+    private val offsets = floatArrayOf(0f, .55f, -.55f, 1.1f, -1.1f, 1.7f, -1.7f, 2.7f, -2.7f)
+    private val deaths = LinkedHashMap<Snake, Snake?>()
     private val segments = Array(GRID * GRID) { ArrayList<Segment>() }
     private val foodGrid = Array(GRID * GRID) { ArrayList<Orb>() }
     val snakes = ArrayList<Snake>()
     val food = ArrayList<Orb>()
     val player: Snake
+    val aliveCount: Int get() = snakes.count { it.alive }
+    val won: Boolean get() = royale && player.alive && aliveCount == 1
     var elapsed = 0f
         private set
     private var respawnClock = 0f
@@ -50,17 +58,22 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     private fun spawn(id: Int): Snake {
         var x = randomPos()
         var y = randomPos()
-        repeat(24) {
-            if (snakes.any { it.alive && distance2(x, y, it.x, it.y) < 280f * 280f }) {
-                x = randomPos(); y = randomPos()
+        var best = -1f
+        repeat(32) {
+            val cx = randomPos(); val cy = randomPos()
+            var clearance = Float.MAX_VALUE
+            for (other in snakes) if (other.alive) {
+                clearance = min(clearance, distance2(cx, cy, other.x, other.y))
+                for (p in other.body) clearance = min(clearance, distance2(cx, cy, p.x, p.y))
             }
+            if (clearance > best) { best = clearance; x = cx; y = cy }
         }
         val s = Snake(id, names[(id - 1) % names.size] + if (id > names.size) " " + ((id - 1) / names.size + 1) else "",
-            1 + id % 4, x, y, rng.nextFloat() * 6.283185f, rng.nextInt(16, 280))
+            1 + id % 7, x, y, rng.nextFloat() * 6.283185f, rng.nextInt(16, 150))
         s.seedBody()
         return s
     }
-    private fun randomOrb() = Orb(30f + rng.nextFloat() * (SIZE - 60f), 30f + rng.nextFloat() * (SIZE - 60f), rng.nextInt(5), rng.nextInt(160) == 0)
+    private fun randomOrb() = Orb(30f + rng.nextFloat() * (SIZE - 60f), 30f + rng.nextFloat() * (SIZE - 60f), rng.nextInt(8), rng.nextInt(160) == 0)
     private fun distance2(x: Float, y: Float, a: Float, b: Float): Float { val dx = x - a; val dy = y - b; return dx * dx + dy * dy }
     private fun index(v: Float) = (v / CELL).toInt().coerceIn(0, GRID - 1)
     private fun bucket(x: Float, y: Float) = index(y) * GRID + index(x)
@@ -72,8 +85,15 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     private fun rebuild() {
         segments.forEach { it.clear() }
         foodGrid.forEach { it.clear() }
-        for (s in snakes) if (s.alive) {
-            for (p in s.body) segments[bucket(p.x, p.y)].add(Segment(s, p.x, p.y))
+        segmentUsed = 0
+        for (s in snakes) if (s.alive && s.shield <= 0f) {
+            for ((i,p) in s.body.withIndex()) {
+                // Heads are resolved separately; skip the front of the neck.
+                if (i < 3) continue
+                val seg = if (segmentUsed < segmentPool.size) segmentPool[segmentUsed] else Segment(s,p.x,p.y).also { segmentPool.add(it) }
+                seg.owner = s; seg.x = p.x; seg.y = p.y; segmentUsed++
+                segments[bucket(p.x,p.y)].add(seg)
+            }
         }
         for (o in food) if (!o.eaten) foodGrid[bucket(o.x, o.y)].add(o)
     }
@@ -91,26 +111,44 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         val target = nearest
         var aim = if (target != null) atan2(target.y - s.y, target.x - s.x) else s.desired + (rng.nextFloat() - .5f) * .9f
-        if (s.x < 130 || s.y < 130 || s.x > SIZE - 130 || s.y > SIZE - 130) aim = atan2(SIZE / 2 - s.y, SIZE / 2 - s.x)
+        // Four personalities: forager, hunter, opportunist and survivor.
+        if (difficulty > 0 && (s.personality == 1 || s.personality == 2)) {
+            var targetSnake: Snake? = null
+            var bestTarget = 440f * 440f
+            for (other in snakes) if (other !== s && other.alive && other.shield <= 0f) {
+                val d = distance2(s.x,s.y,other.x,other.y)
+                if (d < bestTarget && (s.personality == 1 || other.score < s.score)) {
+                    bestTarget = d; targetSnake = other
+                }
+            }
+            val enemy = targetSnake
+            if (enemy != null) {
+                val lead = if (difficulty == 2) 125f else 70f
+                val interceptX = enemy.x + cos(enemy.angle) * lead
+                val interceptY = enemy.y + sin(enemy.angle) * lead
+                aim = atan2(interceptY-s.y,interceptX-s.x)
+            }
+        }
+        if (s.x < 180 || s.y < 180 || s.x > SIZE - 180 || s.y > SIZE - 180) aim = atan2(SIZE / 2 - s.y, SIZE / 2 - s.x)
         val probe = if (difficulty == 0) 48f else if (difficulty == 1) 90f else 135f
         var bestAngle = aim
         var bestCost = Float.MAX_VALUE
-        for (offset in floatArrayOf(0f, .55f, -.55f, 1.1f, -1.1f, 1.7f, -1.7f)) {
+        for (offset in offsets) {
             val a = aim + offset
             val px = s.x + cos(a) * probe
             val py = s.y + sin(a) * probe
             var cost = abs(offset) * 30f + abs(wrap(a - s.angle)) * 12f
-            if (px < 35 || py < 35 || px > SIZE - 35 || py > SIZE - 35) cost += 2000f
+            if (px < 65 || py < 65 || px > SIZE - 65 || py > SIZE - 65) cost += 2000f
             nearby(px, py) { k ->
                 for (p in segments[k]) if (p.owner !== s && p.owner.alive) {
                     val d = distance2(px, py, p.x, p.y)
-                    if (d < 65f * 65f) cost += (65f - sqrt(d)) * 2f
+                    if (d < 65f * 65f) cost += (65f - sqrt(d)) * (if (s.personality == 3) 4f else 2f)
                 }
             }
             if (cost < bestCost) { bestCost = cost; bestAngle = a }
         }
         s.desired = bestAngle
-        s.boosting = difficulty > 0 && s.score > 45 && bestCost < 20f && rng.nextFloat() < if (difficulty == 2) .24f else .10f
+        s.boosting = difficulty > 0 && s.score > 45 && bestCost < 20f && rng.nextFloat() < (if (s.personality == 1) .38f else if (difficulty == 2) .24f else .10f)
     }
     private fun wrap(a: Float): Float {
         var v = a
@@ -119,10 +157,11 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         return v
     }
     fun step(dt: Float = STEP) {
-        if (!player.alive) return
+        if (!player.alive || won) return
         elapsed += dt
         rebuild()
         for (s in snakes) if (s.alive) {
+            s.shield = (s.shield - dt).coerceAtLeast(0f)
             if (s !== player) ai(s, dt)
             val turn = if (s === player) 5.3f else 3.2f + difficulty * .6f
             s.angle += wrap(s.desired - s.angle).coerceIn(-turn * dt, turn * dt)
@@ -151,14 +190,15 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             }
         }
         // Resolve against one pre-movement body snapshot so iteration order does not decide deaths.
-        val deaths = LinkedHashMap<Snake, Snake?>()
+        deaths.clear()
         for (s in snakes) if (s.alive) {
             if (s.x < s.radius || s.y < s.radius || s.x > SIZE - s.radius || s.y > SIZE - s.radius) {
                 deaths[s] = null; continue
             }
+            if (s.shield > 0f) continue
             var killer: Snake? = null
             nearby(s.x, s.y) { k ->
-                for (p in segments[k]) if (p.owner !== s && p.owner.alive) {
+                for (p in segments[k]) if (p.owner !== s && p.owner.alive && p.owner.shield <= 0f) {
                     val r = (s.radius + p.owner.radius) * .84f
                     if (distance2(s.x, s.y, p.x, p.y) < r * r) { killer = p.owner; break }
                 }
@@ -167,10 +207,10 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         for (i in snakes.indices) {
             val a = snakes[i]
-            if (!a.alive) continue
+            if (!a.alive || a.shield > 0f) continue
             for (j in i + 1 until snakes.size) {
                 val b = snakes[j]
-                if (!b.alive) continue
+                if (!b.alive || b.shield > 0f) continue
                 val r = (a.radius + b.radius) * .75f
                 if (distance2(a.x, a.y, b.x, b.y) < r * r) {
                     if (a.score > b.score) deaths.putIfAbsent(b, a)
@@ -192,7 +232,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         respawnClock += dt
         if (respawnClock >= 1f) {
             respawnClock = 0f
-            for (i in 1 until snakes.size) if (!snakes[i].alive) snakes[i] = spawn(i)
+            if (!royale) for (i in 1 until snakes.size) if (!snakes[i].alive) snakes[i] = spawn(i)
         }
     }
     fun leaderboard(): List<Snake> = snakes.filter { it.alive }.sortedByDescending { it.score }
