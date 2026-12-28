@@ -96,6 +96,51 @@ class ArenaTest {
         a.step()
         assertEquals(5f,a.player.shield,0f)
     }
+    @Test fun easyEndlessGivesThreeRescuesAndKeepsScore() {
+        val a=Arena(0,"Test",0,Random(9),participantCount=2,friendly=true)
+        assertTrue(a.assisted)
+        assertEquals(3,a.rescuesLeft)
+        assertEquals(12f,a.player.shield,0f)
+        assertEquals(6f,a.player.magnet,0f)
+        repeat(3) { i ->
+            a.food.clear()
+            a.player.score=80
+            a.player.x=1f
+            a.player.angle=PI_F
+            a.player.desired=PI_F
+            a.step()
+            assertTrue(a.player.alive)
+            assertEquals(2-i,a.rescuesLeft)
+            assertEquals(80,a.player.score)
+            assertEquals(6f,a.player.shield,0f)
+            assertTrue(a.player.x>50f)
+        }
+        a.player.x=1f
+        a.player.angle=PI_F
+        a.player.desired=PI_F
+        a.step()
+        assertFalse(a.player.alive)
+    }
+    @Test fun assistsNeverChangeMediumOrRoyale() {
+        assertFalse(Arena(1,"Test",0,Random(9),participantCount=2,friendly=true).assisted)
+        assertFalse(Arena(0,"Test",0,Random(9),royale=true,participantCount=2,friendly=true).assisted)
+    }
+    @Test fun easyModeCanRescueSnakeCollision() {
+        val a=Arena(0,"Test",0,Random(9),participantCount=2,friendly=true)
+        a.food.clear()
+        a.player.shield=0f
+        a.player.score=24
+        val rival=a.snakes[1]
+        rival.shield=0f;rival.score=100
+        rival.x=a.player.x;rival.y=a.player.y
+        rival.angle=a.player.angle;rival.desired=rival.angle
+        rival.aiClock=1f
+        rival.seedBody()
+        a.step()
+        assertTrue(a.player.alive)
+        assertEquals(2,a.rescuesLeft)
+    }
+    private val PI_F=3.1415927f
     @Test fun leaderboardIsSorted() {
         val a = Arena(2,"Test",0,Random(25))
         assertTrue(a.leaderboard().zipWithNext().all { (x,y) -> x.score >= y.score })
