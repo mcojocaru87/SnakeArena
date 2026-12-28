@@ -1,0 +1,298 @@
+package com.snakearena.game
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.*
+import android.os.Bundle
+import android.view.*
+import android.widget.EditText
+import kotlin.math.*
+
+class MainActivity : Activity() {
+    private lateinit var game: GameView
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.systemUiVisibility = 5894
+        game = GameView(this)
+        setContentView(game)
+    }
+    override fun onPause() { super.onPause(); game.suspendGame() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.decorView.systemUiVisibility = 5894
+    }
+}
+
+private class GameView(private val host: Activity) : View(host) {
+    private val prefs = host.getSharedPreferences("arena", Context.MODE_PRIVATE)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val skins = intArrayOf(0xFFFFC64D.toInt(), 0xFF52D8F4.toInt(), 0xFF9EEB59.toInt(), 0xFFF86FAD.toInt(), 0xFFA890FF.toInt())
+    private val dark = 0xFF141522.toInt()
+    private val panel = 0xFF22263B.toInt()
+    private val white = 0xFFF4F4FF.toInt()
+    private val muted = 0xFFADB3D0.toInt()
+    private var name = prefs.getString("name", "YOU") ?: "YOU"
+    private var skin = prefs.getInt("skin", 0).coerceIn(0, 4)
+    private var difficulty = prefs.getInt("difficulty", 1).coerceIn(0, 2)
+    private var record = prefs.getInt("record", 0)
+    private var game: Arena? = null
+    private var paused = false
+    private var lastTime = 0L
+    private var accumulator = 0f
+    private var steerId = -1
+    private var boostId = -1
+    private var originX = 0f
+    private var originY = 0f
+    private var pointerX = 0f
+    private var pointerY = 0f
+    private var rank = emptyList<Snake>()
+    private var nextRank = 0f
+    private var s = 1f
+    private var w = 360f
+    private var h = 720f
+    private val modes = arrayOf("EASY", "MEDIUM", "HARD")
+    init { isFocusable = true; isClickable = true }
+    fun suspendGame() {
+        if (game?.player?.alive == true) paused = true
+        releaseControls(); lastTime = 0L; invalidate()
+    }
+    private fun releaseControls() { steerId = -1; boostId = -1; game?.player?.boosting = false }
+    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).apply() }
+    private fun start() {
+        saveOptions(); releaseControls()
+        game = Arena(difficulty, name, skin)
+        rank = game!!.leaderboard(); nextRank = 0f
+        paused = false; accumulator = 0f; lastTime = 0L; invalidate()
+    }
+    private fun home() { releaseControls(); game = null; paused = false; invalidate() }
+    override fun onSizeChanged(width: Int, height: Int, oldw: Int, oldh: Int) {
+        s = min(width / 360f, height / 560f).coerceAtLeast(.1f)
+        w = width / s; h = height / s
+    }
+    private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = white, center: Boolean = false, bold: Boolean = true) {
+        paint.style = Paint.Style.FILL; paint.color = color; paint.textSize = size
+        paint.textAlign = if (center) Paint.Align.CENTER else Paint.Align.LEFT
+        paint.typeface = if (bold) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+        c.drawText(value, x, y, paint)
+    }
+    private fun box(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float = 16f) {
+        paint.color = color; paint.style = Paint.Style.FILL; c.drawRoundRect(l,t,r,b,radius,radius,paint)
+    }
+    private fun circle(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+        paint.color = color; paint.style = Paint.Style.FILL; c.drawCircle(x,y,r,paint)
+    }
+    private fun button(c: Canvas, label: String, y: Float, color: Int = skins[0]) {
+        box(c, w/2-132,y,w/2+132,y+56,color,19f)
+        text(c,label,w/2,y+36,21f,if (color == skins[0]) dark else white,true)
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(dark)
+        canvas.save(); canvas.scale(s,s)
+        val a = game
+        if (a == null) drawMenu(canvas) else {
+            if (!paused && a.player.alive) {
+                val now = System.nanoTime()
+                if (lastTime != 0L) accumulator += ((now - lastTime) / 1e9).toFloat().coerceIn(0f,.066f)
+                lastTime = now
+                var steps = 0
+                while (accumulator >= Arena.STEP && steps < 4) {
+                    a.step(); accumulator -= Arena.STEP; steps++
+                }
+                if (a.elapsed >= nextRank) { rank = a.leaderboard(); nextRank = a.elapsed + .25f }
+                if (a.player.score > record) record = a.player.score
+                if (!a.player.alive) {
+                    rank = a.leaderboard()
+                    prefs.edit().putInt("record",record).apply()
+                    releaseControls()
+                }
+                if (a.player.alive) postInvalidateOnAnimation()
+            } else lastTime = 0L
+            drawArena(canvas,a)
+            if (paused || !a.player.alive) drawOverlay(canvas,a)
+        }
+        canvas.restore()
+    }
+    private fun menuBase() = (h - 510f) / 2f
+    private fun drawMenu(c: Canvas) {
+        val y = menuBase()
+        paint.shader = LinearGradient(0f,0f,w,h,intArrayOf(0xFF25204A.toInt(),dark,0xFF172E36.toInt()),null,Shader.TileMode.CLAMP)
+        c.drawRect(0f,0f,w,h,paint); paint.shader = null
+        text(c,"S N A K E",w/2,y+42,37f,white,true)
+        text(c,"A R E N A",w/2,y+78,29f,skins[0],true)
+        text(c,"100 RIVALS • OFFLINE BATTLE",w/2,y+108,12f,muted,true)
+        box(c,20f,y+135,w-20,y+420,panel,24f)
+        text(c,"DIFFICULTY",w/2,y+163,12f,muted,true)
+        for(i in 0..2) {
+            val left = 32f + i*(w-64)/3
+            val right = 32f + (i+1)*(w-64)/3 - 4
+            box(c,left,y+174,right,y+216,if(i==difficulty) skins[0] else dark,12f)
+            text(c,modes[i],(left+right)/2,y+201,13f,if(i==difficulty) dark else white,true)
+        }
+        box(c,34f,y+236,w-34,y+282,dark)
+        text(c,name,48f,y+265,19f)
+        text(c,"EDIT",w-84,y+264,12f,skins[0])
+        text(c,"CHOOSE SKIN",w/2,y+312,12f,muted,true)
+        for (i in skins.indices) {
+            val x = w/2+(i-2)*52
+            if(i==skin) circle(c,x,y+349,23f,white)
+            circle(c,x,y+349,19f,skins[i])
+            circle(c,x-5,y+344,6f,0x55FFFFFF)
+        }
+        text(c,"BEST SCORE  •  "+record,w/2,y+397,14f,muted,true)
+        button(c,"PLAY",y+438)
+    }
+    private fun drawArena(c: Canvas, a: Arena) {
+        val p = a.player
+        val zoom = (.82f - min(.22f,p.score/5000f))
+        val cx = w/2; val cy = h/2
+        val l = p.x-cx/zoom; val r = p.x+cx/zoom
+        val t = p.y-cy/zoom; val b = p.y+cy/zoom
+        c.save(); c.translate(cx,cy); c.scale(zoom,zoom); c.translate(-p.x,-p.y)
+        paint.color = 0xFF242638.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
+        var gx = floor(l/64f)*64f
+        while (gx <= r) { c.drawLine(gx,t,gx,b,paint); gx+=64f }
+        var gy = floor(t/64f)*64f
+        while (gy <= b) { c.drawLine(l,gy,r,gy,paint); gy+=64f }
+        paint.color = 0xFFFF657A.toInt(); paint.strokeWidth = 6f
+        c.drawRect(0f,0f,Arena.SIZE,Arena.SIZE,paint)
+        paint.style = Paint.Style.FILL
+        for (o in a.food) if (!o.eaten && o.x in l..r && o.y in t..b) {
+            if (o.magnet) {
+                circle(c,o.x,o.y,13f,0xFF385678.toInt()); circle(c,o.x,o.y,8f,white)
+                text(c,"M",o.x,o.y+4,10f,dark,true)
+            } else {
+                circle(c,o.x,o.y,7f,skins[o.color] and 0x55FFFFFF)
+                circle(c,o.x,o.y,3.8f,skins[o.color])
+            }
+        }
+        for (v in a.snakes) if (v.alive || v===p) {
+            if(v.x !in l-140..r+140 || v.y !in t-140..b+140) {
+                if(v.body.none { it.x in l..r && it.y in t..b }) continue
+            }
+            val color = skins[v.skin]
+            path.reset(); path.moveTo(v.x,v.y)
+            for(pt in v.body) path.lineTo(pt.x,pt.y)
+            paint.style = Paint.Style.STROKE; paint.strokeJoin=Paint.Join.ROUND; paint.strokeCap=Paint.Cap.ROUND
+            paint.strokeWidth=v.radius*2+4; paint.color=0xFF10101C.toInt(); c.drawPath(path,paint)
+            paint.strokeWidth=v.radius*2; paint.color=color; c.drawPath(path,paint)
+            paint.strokeWidth=v.radius*.42f; paint.color=0x44FFFFFF; c.drawPath(path,paint)
+            circle(c,v.x,v.y,v.radius,color)
+            for (side in floatArrayOf(-1f,1f)) {
+                val ex=v.x+cos(v.angle)*v.radius*.48f+cos(v.angle+1.57f)*v.radius*.52f*side
+                val ey=v.y+sin(v.angle)*v.radius*.48f+sin(v.angle+1.57f)*v.radius*.52f*side
+                circle(c,ex,ey,v.radius*.36f,white)
+                circle(c,ex+cos(v.angle)*2,ey+sin(v.angle)*2,v.radius*.17f,dark)
+            }
+            if(v.magnet>0) { paint.style=Paint.Style.STROKE;paint.color=0x6675DDFF;paint.strokeWidth=2f;c.drawCircle(v.x,v.y,125f,paint) }
+            text(c,v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true)
+        }
+        c.restore()
+        box(c,w/2-91,12f,w/2+91,94f,0xE622263B.toInt())
+        text(c,modes[difficulty],w/2,30f,11f,muted,true)
+        text(c,p.score.toString(),w/2,58f,29f,white,true)
+        val place=rank.indexOf(p)+1
+        text(c,"#"+(if(place==0) "–" else place.toString())+"/"+rank.size+"   •   "+p.kills+" KILLS",w/2,78f,12f,skins[0],true)
+        box(c,w-49,13f,w-10,52f,panel,12f);text(c,"Ⅱ",w-29.5f,39f,20f,white,true)
+        drawMap(c,a)
+        box(c,w-135,104f,w-8,231f,0xE622263B.toInt(),12f)
+        text(c,"LEADERBOARD",w-71,121f,10f,muted,true)
+        for((i,v) in rank.take(5).withIndex()){
+            text(c,(i+1).toString(),w-127,139f+i*16,11f,skins[v.skin])
+            text(c,v.name.take(9),w-111,139f+i*16,11f,white)
+            text(c,v.score.toString(),w-37,139f+i*16,11f,skins[v.skin])
+        }
+        text(c,"YOU "+p.score,w-71,220f,12f,skins[0],true)
+        if (rank.isNotEmpty() && rank[0]!==p) {
+            val lead=rank[0]
+            val ang=atan2(lead.y-p.y,lead.x-p.x)
+            val x=w/2+cos(ang)*min(w*.39f,h*.31f)
+            val y=h/2+sin(ang)*min(w*.39f,h*.31f)
+            c.save();c.rotate(ang*180f/PI.toFloat(),x,y)
+            text(c,"➤",x,y,20f,skins[0],true);c.restore()
+        }
+        circle(c,58f,h-91,43f,if(boostId!=-1) 0xFFBE8727.toInt() else 0xAA394057.toInt())
+        text(c,"»",58f,h-91,33f,white,true);text(c,"BOOST",58f,h-73,12f,white,true)
+        if (steerId!=-1) {
+            circle(c,originX,originY,30f,0x334DDBFF)
+            val dx=pointerX-originX;val dy=pointerY-originY;val d=hypot(dx,dy).coerceAtLeast(1f)
+            circle(c,originX+dx*min(1f,24f/d),originY+dy*min(1f,24f/d),12f,0xAAFFFFFF.toInt())
+        } else text(c,"DRAG TO STEER",w-75,h-73,11f,muted,true)
+        if(p.magnet>0f) text(c,"MAGNET "+ceil(p.magnet).toInt()+"s",w/2,101f,12f,skins[1],true)
+    }
+    private fun drawMap(c:Canvas,a:Arena) {
+        val x=49f;val y=151f;val rr=37f
+        circle(c,x,y,rr,0xE622263B.toInt())
+        for(v in a.snakes) if(v.alive) {
+            val dx=(v.x/Arena.SIZE-.5f)*rr*1.35f
+            val dy=(v.y/Arena.SIZE-.5f)*rr*1.35f
+            circle(c,x+dx,y+dy,if(v===a.player) 3.5f else 1.5f,if(v===a.player) white else skins[v.skin])
+        }
+        paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f;paint.color=muted
+        c.drawCircle(x,y,rr,paint)
+    }
+    private fun drawOverlay(c:Canvas,a:Arena) {
+        box(c,0f,0f,w,h,0xBB10111B.toInt(),0f)
+        val y=h/2-140
+        box(c,20f,y,w-20,y+285,panel,24f)
+        text(c,if(paused) "PAUSED" else "GAME OVER",w/2,y+50,30f,white,true)
+        text(c,"SCORE "+a.player.score+"   •   KILLS "+a.player.kills,w/2,y+82,15f,muted,true)
+        text(c,"BEST "+record,w/2,y+107,15f,skins[0],true)
+        button(c,if(paused) "RESUME" else "PLAY AGAIN",y+130)
+        button(c,"MAIN MENU",y+200,0xFF3B4260.toInt())
+    }
+    private fun steer(x:Float,y:Float) {
+        pointerX=x;pointerY=y
+        val dx=x-originX;val dy=y-originY
+        if(dx*dx+dy*dy>16f) game?.player?.desired=atan2(dy,dx)
+    }
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val i=event.actionIndex
+        val x=event.getX(i)/s;val y=event.getY(i)/s
+        val a=game
+        when(event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if(a==null){
+                    val base=menuBase()
+                    when{
+                        y in base+174..base+216 && x in 32f..w-32 -> difficulty=((x-32)/((w-64)/3)).toInt().coerceIn(0,2)
+                        y in base+236..base+282 -> {
+                            val edit=EditText(host);edit.setSingleLine(true);edit.setText(name)
+                            AlertDialog.Builder(host).setTitle("Your snake name").setView(edit)
+                                .setPositiveButton("Save"){_,_->name=edit.text.toString().trim().take(14).ifBlank{"YOU"};saveOptions();invalidate()}
+                                .setNegativeButton("Cancel",null).show()
+                        }
+                        y in base+325..base+375 -> skin=round((x-w/2)/52).toInt().plus(2).coerceIn(0,4)
+                        y in base+438..base+494 -> start()
+                    }
+                    saveOptions();invalidate()
+                } else if(paused || !a.player.alive) {
+                    val base=h/2-140
+                    if(y in base+130..base+186) {
+                        if(paused){paused=false;lastTime=0L;invalidate()}else start()
+                    } else if(y in base+200..base+256) home()
+                } else if(x>w-55 && y<70) { suspendGame() }
+                else if(hypot(x-58,y-(h-91))<55 && boostId==-1) {
+                    boostId=event.getPointerId(i);a.player.boosting=true
+                } else if(steerId==-1) {
+                    steerId=event.getPointerId(i);originX=x;originY=y;pointerX=x;pointerY=y
+                }
+            }
+            MotionEvent.ACTION_MOVE -> if(steerId!=-1) {
+                val idx=event.findPointerIndex(steerId)
+                if(idx>=0) steer(event.getX(idx)/s,event.getY(idx)/s)
+            }
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_POINTER_UP -> {
+                if(event.getPointerId(i)==steerId) steerId=-1
+                if(event.getPointerId(i)==boostId){boostId=-1;a?.player?.boosting=false}
+                if(event.actionMasked==MotionEvent.ACTION_UP) { releaseControls();performClick() }
+            }
+            MotionEvent.ACTION_CANCEL -> releaseControls()
+        }
+        return true
+    }
+    override fun performClick():Boolean {super.performClick();return true}
+}
