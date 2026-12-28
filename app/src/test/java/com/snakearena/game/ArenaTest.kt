@@ -165,6 +165,30 @@ class ArenaTest {
         assertEquals("JOACĂ",Romanian.label("PLAY"))
         assertEquals("ȘANSE 3/3",Romanian.label("CHANCES 3/3"))
     }
+    @Test fun adaptiveReliefIsOptionalAndBounded() {
+        val a=Arena(0,"Test",0,Random(9),participantCount=2,friendly=true,adaptive=true)
+        assertEquals(0f,a.relief,0f)
+        repeat(3) {
+            a.player.x=1f;a.player.angle=PI_F;a.player.desired=PI_F;a.step()
+            assertTrue(a.player.alive)
+        }
+        assertEquals(.75f,a.relief,0f)
+        assertEquals(9f,a.player.shield,0f)
+        assertFalse(Arena(1,"Test",0,Random(9),participantCount=2,friendly=true,adaptive=true).adaptiveEnabled)
+    }
+    @Test fun visibleCachesAndBossAreOptIn() {
+        val a=Arena(1,"Test",0,Random(9),participantCount=5,specials=true)
+        assertEquals(5,a.food.count{it.cache})
+        assertEquals(1,a.snakes.count{it.boss})
+        val easy=Arena(0,"Test",0,Random(9),participantCount=5,friendly=true,specials=true)
+        assertEquals(0,easy.snakes.count{it.boss})
+        assertEquals(0,Arena(0,"Test",0,Random(9),participantCount=5).food.count{it.cache})
+    }
+    @Test fun practiceExcludesSpecialsAndAdaptive() {
+        val a=Arena(0,"Test",0,Random(9),participantCount=5,practice=true,friendly=true,adaptive=true,specials=true)
+        assertFalse(a.specialsEnabled)
+        assertFalse(a.adaptiveEnabled)
+    }
     @Test fun leaderboardIsSorted() {
         val a = Arena(2,"Test",0,Random(25))
         assertTrue(a.leaderboard().zipWithNext().all { (x,y) -> x.score >= y.score })
