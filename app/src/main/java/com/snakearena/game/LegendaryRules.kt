@@ -2,6 +2,7 @@ package com.snakearena.game
 import kotlin.math.*
 internal object LegendaryRules {
     val bosses=arrayOf("Neon Warden","Sugar Titan","Abyss Leviathan","Void Serpent","Forest Guardian","Popcorn Colossus","Jurassic Rex","Frost Wyrm","Inferno Dragon","Dragon Emperor","Astral King")
+    fun skinUnlocked(id:Int,s:ProgressState):Boolean=when(id){0->true;1->s.bosses>=5;2->s.chapter>=12;3->s.bestStage>=8;else->false}
     fun rank(level:Int)=when{level>=50->"Legendary";level>=30->"Diamond";level>=15->"Gold";level>=5->"Silver";else->"Bronze"}
     fun comboMultiplier(combo:Int)=1+(combo-1).coerceIn(0,4)
     fun masteryLevel(xp:Int)=1+xp.coerceAtLeast(0)/250

@@ -86,6 +86,21 @@ internal class VisualPolish {
         val b=bitmap(power,treasure);fill(Color.WHITE);dst.set(x-r,cy-r,x+r,cy+r);c.drawBitmap(b,null,dst,p)
         if(cache && !treasure){circle(c,x+r*.65f,cy-r*.62f,4.2f,0xFFFFD16A.toInt());circle(c,x+r*.65f,cy-r*.62f,1.6f,0xFF603B25.toInt())}
     }
+    fun weather(c:Canvas,w:Float,h:Float,theme:Int,time:Float){
+        if(theme !in intArrayOf(2,4,7,8,3))return
+        for(i in 0 until 24){
+            val x=wrap((i*71f)%w+time*(if(theme==8)8f else 4f),w)
+            val direction=if(theme==2 || theme==8)-1f else 1f
+            val y=wrap((i*113f)%h+time*(12f+i%4*4f)*direction,h)
+            when(theme){
+                2->{stroke(0x4470DDF4,1f);c.drawCircle(x,y,2f+i%4,p)}
+                4->circle(c,x,y,1.2f,0x6683ECA8)
+                7->circle(c,x,y,1.3f+i%3*.55f,0x88DAF4FF.toInt())
+                8->circle(c,x,y,1.2f+i%2,0x88FF985B.toInt())
+                3->{stroke(0x4467C8FF,1f);c.drawLine(x,y,x-5,y+3,p)}
+            }
+        }
+    }
     fun portal(c:Canvas,x:Float,y:Float,time:Float,detail:Boolean){
         circle(c,x,y,39f,0x444A2C91)
         stroke(0xAA9375FF.toInt(),3f);c.drawCircle(x,y,36f,p)

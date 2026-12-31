@@ -41,6 +41,7 @@ private class GameView(private val host: Activity) : View(host) {
     private var prefs=profileFile(profile)
     private val progressDb=ProgressDb(host)
     private var progress=progressDb.load(profile,prefs.getInt("xp",0),prefs.getInt("theme",0))
+    private var legendarySkin=prefs.getInt("legendarySkin",0).let{if(LegendaryRules.skinUnlocked(it,progress))it else 0}
     private var matchId=java.util.UUID.randomUUID().toString()
     private var runCoins=0
     private var lastStage=0
@@ -199,7 +200,7 @@ private class GameView(private val host: Activity) : View(host) {
         releaseControls(); lastTime = 0L; invalidate()
     }
     private fun releaseControls() { steerId = -1; boostId = -1; game?.player?.boosting = false }
-    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).putInt("theme",themeIndex).putBoolean("romanian",romanian).putBoolean("practice",practice).putInt("mode",runMode.ordinal).putInt("lineage",lineage.ordinal).putBoolean("adaptive",adaptive).putBoolean("specials",specials).putBoolean("camera",smartCamera).putInt("customColor",customColor).putInt("customAccent",customAccent).putInt("customEyes",customEyes).putInt("customHat",customHat).putBoolean("music",musicEnabled).putBoolean("battery",batterySaver).putBoolean("rightBoost",rightBoost).putInt("sensitivity",sensitivity).apply() }
+    private fun saveOptions() { prefs.edit().putString("name", name).putInt("skin", skin).putInt("difficulty", difficulty).putBoolean("royale", royale).putBoolean("sound", sound).putBoolean("haptics", haptics).putInt("size",sizeIndex).putInt("count",countIndex).putBoolean("quality",quality).putBoolean("fps",fpsDisplay).putInt("theme",themeIndex).putBoolean("romanian",romanian).putBoolean("practice",practice).putInt("mode",runMode.ordinal).putInt("lineage",lineage.ordinal).putInt("legendarySkin",legendarySkin).putBoolean("adaptive",adaptive).putBoolean("specials",specials).putBoolean("camera",smartCamera).putInt("customColor",customColor).putInt("customAccent",customAccent).putInt("customEyes",customEyes).putInt("customHat",customHat).putBoolean("music",musicEnabled).putBoolean("battery",batterySaver).putBoolean("rightBoost",rightBoost).putInt("sensitivity",sensitivity).apply() }
     private fun chooseProfile() {
         saveOptions();persistRecord()
         val labels=Array(3){ i -> profileFile(i).getString("name",if(i==0) "Player 1" else "Player "+(i+1)) ?: "Player "+(i+1) }
@@ -213,6 +214,7 @@ private class GameView(private val host: Activity) : View(host) {
         profile=index.coerceIn(0,2);profilePrefs.edit().putInt("active",profile).apply()
         prefs=profileFile(profile)
         progress=progressDb.load(profile,prefs.getInt("xp",0),prefs.getInt("theme",0))
+        legendarySkin=prefs.getInt("legendarySkin",0).let{if(LegendaryRules.skinUnlocked(it,progress))it else 0}
         name=prefs.getString("name","Player "+(profile+1)) ?: "YOU"
         xp=prefs.getInt("xp",0).coerceAtLeast(0)
         skin=prefs.getInt("skin",0).let{if(skinAvailable(it))it else 0}
@@ -391,13 +393,13 @@ private class GameView(private val host: Activity) : View(host) {
         card(c,14f,y+65,w*.49f,y+104);card(c,w*.51f,y+65,w-14,y+104)
         text(c,"LV "+level+"  "+LegendaryRules.rank(level)+"  • "+name.take(6),w*.25f,y+89,12f,white,true,translate=false)
         text(c,"◉ "+progress.coins+"   ◆ "+progress.gems,w*.75f,y+89,13f,skins[0],true,translate=false)
-        val col=if(skin==15)skins[customColor]else skins[skin]
+        val col=legendaryColor(if(skin==15)skins[customColor]else skins[skin])
         val heroStage=progress.bestStage
         val hx=center+55f;val hy=y+162+sin(time*1.8f)*4f
         for(i in 16 downTo 0){val k=i/16f;val px=hx-145*k;val py=hy+sin(k*5.2f+time*.9f)*27f*k+30f*k;val rr=17f-9f*k
             circle(c,px,py+5f,rr+2,0x55000000);circle(c,px,py,rr+1,art.shade(col,-.55f));circle(c,px,py,rr,col);circle(c,px-2,py-4,rr*.45f,art.shade(col,.42f))
         }
-        art.head(c,hx,hy,24f,-.2f,if(heroStage>=5)lineageColor()else col,heroStage,lineage.ordinal,time)
+        art.head(c,hx,hy,24f,-.2f,if(heroStage>=5)legendaryColor(lineageColor())else col,heroStage,lineage.ordinal,time)
         text(c,NextLevel.stageName(heroStage,lineage,romanian),center,y+226,14f,white,true,translate=false)
         text(c,tr("CEL MAI BUN: ","BEST: ")+record+"  •  "+themeNames[themeIndex],center,y+243,10f,muted,true,translate=false)
         card(c,16f,y+254,w-16,y+302,true)
@@ -462,7 +464,7 @@ private class GameView(private val host: Activity) : View(host) {
             val labels=arrayOf(tr("Hrănește • 100 ◉","Feed • 100 ◉"),tr("Upgrade habitat • ","Upgrade habitat • ")+(if(progress.habitat>=5)"MAX" else (progress.habitat*250).toString()+" ◉"),tr("Expediție • 60 min","Expedition • 60 min"),tr("Progres & abilități","Progress & skills"))
             for(i in 0..3){val top=y+240+i*56;card(c,16f,top,w-16,top+49);text(c,labels[i],cx,top+30,13f,white,true,translate=false)}
         }else{
-            val rows=arrayOf(tr("Mastery & enciclopedie","Mastery & collection book"),tr("Abilități permanente","Permanent skills"),tr("Misiuni săptămânale","Weekly challenges"),tr("Pass gratuit • ","Free pass • ")+progress.seasonPoints,tr("Realizări ascunse","Hidden achievements"))
+            val rows=arrayOf(tr("Mastery & enciclopedie","Mastery & collection book"),tr("Abilități permanente","Permanent skills"),tr("Misiuni săptămânale","Weekly challenges"),tr("Pass gratuit • ","Free pass • ")+progress.seasonPoints,tr("Realizări & skin-uri","Achievements & skins"))
             for(i in rows.indices){val top=y+82+i*73;card(c,16f,top,w-16,top+65);text(c,rows[i],cx,top+37,14f,white,true,translate=false)}
         }
         button(c,"BACK",y+480,0xFF30445C.toInt())
@@ -491,11 +493,16 @@ private class GameView(private val host: Activity) : View(host) {
                     val mask=if(season)progress.seasonMask else progress.weeklyMask
                     val labels=goals.mapIndexed{i,n->(if(season)"Tier "+(i+1) else if(i==0)tr("Alimente","Food")else tr("Victorii","Wins"))+" • "+min(vals[i],n)+"/"+n+if(mask and (1 shl i)!=0)" ✓" else " ›"}
                     AlertDialog.Builder(host).setTitle(tr("Recompense gratuite","Free rewards")).setItems(labels.toTypedArray()){_,i->val old=progress;progress=progressDb.longReward(profile,i,season);message(tr("Recompensă","Reward"),if(old==progress)tr("Incompletă sau revendicată.","Incomplete or claimed.")else tr("Recompensă salvată!","Reward saved!"))}.show()}
-                4->{val hidden=listOf(progress.bosses>=5 to "Boss Hunter",progress.bestStage>=8 to "Cosmic Ascendant",progress.chapter>=12 to "World Explorer",progress.challengeWins>=20 to "Arena Legend");message(tr("Realizări","Achievements"),hidden.joinToString("\n"){if(it.first)"✓ "+it.second else "🔒 ???"})}
+                4->showLegendarySkins()
             }
         }
         invalidate()
     }
+    private fun showLegendarySkins() {
+        val names=arrayOf(tr("Standard","Standard"),tr("Inferno • 5 boss-i","Inferno • 5 bosses"),tr("Royal • 12 capitole","Royal • 12 chapters"),tr("Cosmic • evoluție finală","Cosmic • final evolution"))
+        AlertDialog.Builder(host).setTitle(tr("Skin-uri legendare","Legendary skins")).setItems(names.mapIndexed{i,n->n+if(legendarySkin==i)" ★" else if(LegendaryRules.skinUnlocked(i,progress))" ✓" else " 🔒"}.toTypedArray()){_,i->if(LegendaryRules.skinUnlocked(i,progress)){legendarySkin=i;saveOptions();invalidate()}else message(tr("Skin blocat","Locked skin"),names[i])}.setNeutralButton(tr("Realizări","Achievements")){_,_->val hidden=listOf(progress.bosses>=5 to "Boss Hunter",progress.bestStage>=8 to "Cosmic Ascendant",progress.chapter>=12 to "World Explorer",progress.challengeWins>=20 to "Arena Legend");message(tr("Realizări","Achievements"),hidden.joinToString("\n"){if(it.first)"✓ "+it.second else "🔒 ???"})}.setNegativeButton(tr("Închide","Close"),null).show()
+    }
+    private fun legendaryColor(base:Int):Int=when(legendarySkin){1->0xFFFF8656.toInt();2->0xFFFFDB7A.toInt();3->0xFFBD8DFF.toInt();else->base}
     private fun drawGift(c:Canvas) {
         box(c,0f,0f,w,h,0xF5080E1D.toInt(),0f);val y=menuBase()
         val q=if(batterySaver)1f else ((System.nanoTime()-giftFxStart)/1.2e9).toFloat().coerceIn(0f,1f)
@@ -899,7 +906,8 @@ private class GameView(private val host: Activity) : View(host) {
     }
     private fun drawArena(c: Canvas, a: Arena) {
         val p = a.player
-        val desiredZoom=if(smartCamera) (.86f-min(.30f,p.score/4000f)-if(p.boosting) .07f else 0f).coerceAtLeast(.48f) else .82f-min(.22f,p.score/5000f)
+        val baseZoom=if(smartCamera) (.86f-min(.30f,p.score/4000f)-if(p.boosting) .07f else 0f).coerceAtLeast(.48f) else .82f-min(.22f,p.score/5000f)
+        val desiredZoom=baseZoom+(if(quality && !batterySaver && a.elapsed<evolutionFxUntil) .10f*sin(((evolutionFxUntil-a.elapsed)/1.7f).coerceIn(0f,1f)*PI.toFloat()) else 0f)
         if(!paused && !a.finished) {
             cameraZoom+=(desiredZoom-cameraZoom)*.12f
             val look=if(smartCamera) 45f else 0f
@@ -956,11 +964,12 @@ private class GameView(private val host: Activity) : View(host) {
             if(v.x !in l-140..r+140 || v.y !in t-140..b+140) {
                 if(v.body.none { it.x in l..r && it.y in t..b }) continue
             }
-            val color = if(v===p && lastStage>=5)lineageColor() else if(v.skin==15) skins[customColor] else skins[v.skin]
+            val baseColor = if(v===p && lastStage>=5)lineageColor() else if(v.skin==15) skins[customColor] else skins[v.skin]
+            val color=if(v===p)legendaryColor(baseColor)else baseColor
             path.reset(); path.moveTo(v.x,v.y)
-            for(pt in v.body) path.lineTo(pt.x,pt.y)
+            if(quality && !batterySaver){var px=v.x;var py=v.y;for(pt in v.body){path.quadTo(px,py,(px+pt.x)/2,(py+pt.y)/2);px=pt.x;py=pt.y};path.lineTo(px,py)}else for(pt in v.body) path.lineTo(pt.x,pt.y)
             paint.style = Paint.Style.STROKE; paint.strokeJoin=Paint.Join.ROUND; paint.strokeCap=Paint.Cap.ROUND
-            if(quality && !batterySaver) { paint.strokeWidth=v.radius*2+10; paint.color=(color and 0x00FFFFFF) or 0x22000000; c.drawPath(path,paint) }
+            if(quality && !batterySaver) {c.save();c.translate(4f,6f);paint.strokeWidth=v.radius*2+5;paint.color=0x66070A12;c.drawPath(path,paint);c.restore();paint.strokeWidth=v.radius*2+10; paint.color=(color and 0x00FFFFFF) or (if(v===p && legendarySkin>0)0x55000000 else 0x22000000); c.drawPath(path,paint) }
             paint.strokeWidth=v.radius*2+4; paint.color=0xFF10101C.toInt(); c.drawPath(path,paint)
             paint.strokeWidth=v.radius*2; paint.color=art.shade(color,-.30f); c.drawPath(path,paint)
             paint.strokeWidth=v.radius*1.65f; paint.color=color; c.drawPath(path,paint)
@@ -1038,6 +1047,7 @@ private class GameView(private val host: Activity) : View(host) {
             if(q<1f){if(fx.power!=Power.FOOD){paint.style=Paint.Style.STROKE;paint.strokeWidth=2f;paint.color=(polishArt.color(fx.power,fx.treasure) and 0x00FFFFFF) or (((1f-q)*180).toInt() shl 24);c.drawCircle(fx.x,fx.y,12f+q*30f,paint)};val mx=p.x+cos(p.angle)*p.radius;val my=p.y+sin(p.angle)*p.radius;val col=if(fx.power==Power.FOOD)skins[fx.color]else polishArt.color(fx.power,fx.treasure);val px=fx.x+(mx-fx.x)*q;val py=fx.y+(my-fx.y)*q;circle(c,px,py,(if(fx.remains)5f else 3.2f)*(1f-q*.7f),(col and 0x00FFFFFF) or (((1f-q)*230).toInt() shl 24))}
         }
         c.restore()
+        if(quality && !batterySaver)polishArt.weather(c,w,h,themeIndex,a.elapsed)
         box(c,w/2-91,12f,w/2+91,94f,0xE622263B.toInt())
         text(c,if(romanian)a.mode.ro else a.mode.en,w/2,30f,11f,muted,true,translate=false)
         text(c,p.score.toString(),w/2,58f,29f,white,true)

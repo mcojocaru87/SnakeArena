@@ -346,11 +346,11 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             s.shield = (s.shield - dt).coerceAtLeast(0f)
             if (s !== player) ai(s, dt)
             if(s.boss){
-                val old=s.bossPhase;s.bossAge+=dt;val cycle=s.bossAge%(if(legendary)14f-theme%4 else 14f)
+                val old=s.bossPhase;s.bossAge+=dt;val cycle=(s.bossAge*(if(legendary)1f+theme%4*.08f else 1f))%14f
                 s.bossPhase=if(cycle<7f)0 else if(cycle<9f)1 else if(cycle<12f)2 else 3
                 if(s.bossPhase==1){if(old!=1)s.bossAim=atan2(player.y-s.y,player.x-s.x);s.desired=s.bossAim;s.boosting=false}
-                if(s.bossPhase==2){s.desired=s.bossAim;s.boosting=s.score>12}
-                if(s.bossPhase==3)s.boosting=false
+                if(s.bossPhase==2){s.desired=s.bossAim;s.boosting=s.score>12;if(legendary && old!=2){when(theme%4){0->s.speedPower=max(s.speedPower,2f);1->s.magnet=max(s.magnet,3f);2->s.doublePoints=max(s.doublePoints,3f);else->s.speedPower=max(s.speedPower,1f)}}}
+                if(s.bossPhase==3){s.boosting=false;if(legendary && old!=3 && theme%4==3)s.shield=max(s.shield,.6f)}
             }
             val zone=zoneAt(s.x,s.y)
             val turn = (if (s === player) 5.3f else 3.2f + difficulty * .6f)*(if(s===player && evolutionStage>=5 && lineage==Lineage.WYVERN)1.22f else 1f)*(if(theme==7 && zone!=null).48f else 1f)
@@ -476,11 +476,11 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             for ((i, p) in s.body.withIndex()) if (i % 2 == 0) food.add(Orb(p.x, p.y, s.skin, remains=true))
         }
         food.removeAll { it.eaten }
-        if(royale && safeInset>0f) { val z=safeInset;food.removeAll { it.x<z || it.y<z || it.x>worldSize-z || it.y>worldSize-z } }
+        if(royale && safeInset>0f) { val z=safeInset;food.removeAll { it.x<z || it.y<z || it.x>worldSize-z || it.y>worldSize-z };drifting.removeAll{it.x<z || it.y<z || it.x>worldSize-z || it.y>worldSize-z} }
         val safeFood=if(royale) max(120,(targetFood*(1f-2f*safeInset/worldSize).pow(2)).toInt()) else targetFood
         while (food.size < safeFood) food.add(randomOrb())
         // Cap food even after chains of large deaths.
-        if (food.size > targetFood*2) food.subList(0, food.size-targetFood*2).clear()
+        if (food.size > targetFood*2) {val cut=food.size-targetFood*2;for(i in 0 until cut)if(food[i].drift!=0f)drifting.remove(food[i]);food.subList(0,cut).clear()}
         respawnClock += dt
         if (respawnClock >= 1f) {
             respawnClock = 0f
