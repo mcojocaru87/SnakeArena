@@ -123,7 +123,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             petClock+=dt
             if(petClock>=.30f){petClock=0f
                 val o=food.firstOrNull{!it.eaten && it.power==Power.FOOD && distance2(petX,petY,it.x,it.y)<42f*42f}
-                if(o!=null){o.eaten=true;player.score+=2*o.value;collectedFood+=o.value;companionFood+=o.value;player.consumeVisual(elapsed,o)}
+                if(o!=null){o.eaten=true;player.score+=2*o.value;collectedFood+=o.value;companionFood+=o.value;player.consumeVisual(elapsed,o);val stage=evolutionStage;if(stage>evolvedStage){evolvedStage=stage;if(stage>=5)player.magnet=max(player.magnet,8f);if(stage>=7)player.shield=max(player.shield,5f);if(stage>=8)player.mega=max(player.mega,6f)}}
             }
         }
     }
@@ -326,7 +326,6 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         val target = nearest
         var aim = if (target != null) atan2(target.y - s.y, target.x - s.x) else s.desired + (rng.nextFloat() - .5f) * .9f
-        if(clanRun && raid.active && distance2(s.x,s.y,raid.x,raid.y)<650f*650f)aim=atan2(raid.y-s.y,raid.x-s.x)
         // Four personalities: forager, hunter, opportunist and survivor.
         if (difficulty > 0 && (s.personality == 1 || s.personality == 2)) {
             var targetSnake: Snake? = null
@@ -355,6 +354,8 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         if(legendary && difficulty>0 && s.id==rivalId && player.alive && player.shield<=0f && distance2(s.x,s.y,player.x,player.y)<550f*550f)aim=atan2(player.y+sin(player.angle)*70f-s.y,player.x+cos(player.angle)*70f-s.x)
         if(legendary && difficulty>0 && s.personality==3 && player.score>s.score*1.6f && distance2(s.x,s.y,player.x,player.y)<210f*210f)aim=atan2(s.y-player.y,s.x-player.x)
+        if(clanRun && raid.active && distance2(s.x,s.y,raid.x,raid.y)<650f*650f){val dist=sqrt(distance2(s.x,s.y,raid.x,raid.y));aim=if(dist<125f)atan2(s.y-raid.y,s.x-raid.x)+s.orbitDirection*PI.toFloat()/2f else atan2(raid.y-s.y,raid.x-s.x)}
+        else if(clanRun && s.personality==1 && territories.isNotEmpty()){val t=territories.minByOrNull{distance2(s.x,s.y,it.x,it.y)};if(t!=null && t.owner!=Domination.clan(s.id) && distance2(s.x,s.y,t.x,t.y)<400f*400f)aim=atan2(t.y-s.y,t.x-s.x)}
         // Relaxed competitors still race for food, but avoid crowding a young player.
         if(assisted && distance2(s.x,s.y,player.x,player.y)<(110f+relief*140f).pow(2)) {
             aim=atan2(s.y-player.y,s.x-player.x)

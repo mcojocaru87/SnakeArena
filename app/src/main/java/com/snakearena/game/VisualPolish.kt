@@ -101,6 +101,27 @@ internal class VisualPolish {
             }
         }
     }
+    fun clanColor(id:Int)=when(id){0->0xFF75E9B8.toInt();1->0xFFFF8B79.toInt();2->0xFF8BAEFF.toInt();else->0xFF9CA8B7.toInt()}
+    fun territory(c:Canvas,t:Territory,time:Float){
+        val col=clanColor(t.owner)
+        circle(c,t.x,t.y,105f,tint(col,28));stroke(tint(col,165),3f);c.drawCircle(t.x,t.y,105f,p)
+        if(t.progress>0f){stroke(clanColor(t.challenger),6f);c.drawArc(t.x-100,t.y-100,t.x+100,t.y+100,-90f,t.progress/3f*360f,false,p)}
+        stroke(0xFFDCE7FF.toInt(),3f);c.drawLine(t.x,t.y-45f,t.x,t.y+30f,p)
+        polygon(c,col,t.x,t.y-45f,t.x+37f,t.y-36f+sin(time*4f)*3f,t.x,t.y-14f)
+    }
+    fun crystal(c:Canvas,x:Float,y:Float,hp:Int){
+        circle(c,x,y,27f,0x3369B9FF)
+        polygon(c,0xFF4589CD.toInt(),x,y-26f,x+20f,y-2f,x,y+26f,x-20f,y-2f)
+        polygon(c,0xFFBDEFFF.toInt(),x,y-26f,x,y+26f,x-20f,y-2f)
+        polygon(c,0xFF70D6FD.toInt(),x,y-26f,x+20f,y-2f,x,y)
+        for(i in 0 until hp)rect(c,x-14f+i*10f,y+31f,x-6f+i*10f,y+34f,1f,0xFFBDEFFF.toInt())
+    }
+    fun raid(c:Canvas,raid:Raid,time:Float,detail:Boolean){
+        val x=raid.x;val y=raid.y;val col=0xFFDC83FF.toInt()
+        circle(c,x,y,165f,0x225C247D);stroke(tint(col,155),4f);c.drawCircle(x,y,165f,p)
+        if(detail){stroke(tint(col,220),3f);c.drawArc(x-153,y-153,x+153,y+153,time*55f,135f,false,p)}
+        rect(c,x-78,y-67,x+78,y-57,4f,0xFF222338.toInt());rect(c,x-76,y-65,x-76+152*raid.hp/100f,y-59,3f,col)
+    }
     fun portal(c:Canvas,x:Float,y:Float,time:Float,detail:Boolean){
         circle(c,x,y,39f,0x444A2C91)
         stroke(0xAA9375FF.toInt(),3f);c.drawCircle(x,y,36f,p)
