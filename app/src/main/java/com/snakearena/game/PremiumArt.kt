@@ -55,7 +55,7 @@ internal class PremiumArt {
             bitmap
         }
     }
-    fun head(c:Canvas,x:Float,y:Float,r:Float,angle:Float,color:Int,stage:Int,lineage:Int=0,time:Float=0f) {
+    fun head(c:Canvas,x:Float,y:Float,r:Float,angle:Float,color:Int,stage:Int,lineage:Int=0,time:Float=0f,bite:Float=0f) {
         val b=headBitmap(color,stage)
         c.save();c.translate(x,y);c.rotate(angle*180f/PI.toFloat())
         paint.shader=null;paint.style=Paint.Style.FILL;paint.color=Color.WHITE
@@ -74,7 +74,21 @@ internal class PremiumArt {
             dst.set(-r*1.8f,-r*1.8f,r*1.8f,r*1.8f);c.drawBitmap(b,null,dst,paint);c.restore()
         }
         paint.style=Paint.Style.FILL;paint.color=Color.WHITE;dst.set(-r*2.7f,-r*2.7f,r*2.7f,r*2.7f)
-        c.drawBitmap(b,null,dst,paint);c.restore()
+        c.drawBitmap(b,null,dst,paint)
+        if(bite>0f)mouthLocal(c,r,color,bite)
+        c.restore()
+    }
+    fun mouth(c:Canvas,x:Float,y:Float,r:Float,angle:Float,color:Int,bite:Float){if(bite<=0f)return;c.save();c.translate(x,y);c.rotate(angle*180f/PI.toFloat());mouthLocal(c,r,color,bite);c.restore()}
+    private fun mouthLocal(c:Canvas,r:Float,color:Int,bite:Float){
+        val q=bite.coerceIn(0f,1f);val gap=r*(.08f+.55f*q);val tip=r*(1.02f+.30f*q);val base=r*.32f
+        poly(c,0xFF291A30.toInt(),base,0f,r*.68f,-gap,tip,-gap*.73f,tip,gap*.73f,r*.68f,gap)
+        for(d in -1..1 step 2){
+            val k=d.toFloat()
+            poly(c,shade(color,-.35f),base,k*.08f*r,r*.55f,k*(gap+r*.16f),tip,k*(gap*.80f+r*.18f),tip,k*gap*.62f,r*.72f,k*gap*.56f)
+            poly(c,shade(color,.40f),r*.62f,k*(gap+r*.12f),tip,k*(gap*.8f+r*.12f),tip,k*gap*.72f,r*.75f,k*gap*.73f)
+            if(q>.24f)poly(c,0xFFFFF0D8.toInt(),r*.81f,k*gap*.63f,r*.98f,k*gap*.63f,r*.89f,k*gap*.13f)
+        }
+        if(q>.45f)oval(c,r*.68f,-gap*.18f,r*.98f,gap*.18f,0xFFB45D76.toInt())
     }
     private fun foodBitmap(theme:Int,color:Int):Bitmap {
         val b=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);val c=Canvas(b);c.scale(2f,2f)

@@ -1,0 +1,143 @@
+package com.snakearena.game
+
+import android.graphics.*
+import kotlin.math.*
+
+/** Cached original vector-inspired icons and celestial sprites. */
+internal class VisualPolish {
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val path=Path()
+    private val dst=RectF()
+    private val icons=HashMap<Int,Bitmap>()
+    private val planets=HashMap<Int,Bitmap>()
+    private var nebula:Bitmap?=null
+    private val starX=FloatArray(75)
+    private val starY=FloatArray(75)
+    init {val rng=kotlin.random.Random(410);for(i in starX.indices){starX[i]=rng.nextFloat();starY[i]=rng.nextFloat()}}
+    private fun fill(color:Int){p.shader=null;p.style=Paint.Style.FILL;p.color=color}
+    private fun circle(c:Canvas,x:Float,y:Float,r:Float,col:Int){fill(col);c.drawCircle(x,y,r,p)}
+    private fun rect(c:Canvas,l:Float,t:Float,r:Float,b:Float,rad:Float,col:Int){fill(col);c.drawRoundRect(l,t,r,b,rad,rad,p)}
+    private fun polygon(c:Canvas,color:Int,vararg xy:Float){
+        path.reset();path.moveTo(xy[0],xy[1]);for(i in 2 until xy.size step 2)path.lineTo(xy[i],xy[i+1]);path.close();fill(color);c.drawPath(path,p)
+    }
+    private fun stroke(col:Int,width:Float){fill(col);p.style=Paint.Style.STROKE;p.strokeWidth=width;p.strokeCap=Paint.Cap.ROUND;p.strokeJoin=Paint.Join.ROUND}
+    private fun tint(col:Int,a:Int)=((a.coerceIn(0,255) shl 24) or (col and 0x00FFFFFF))
+    fun color(power:Power,treasure:Boolean=false):Int=if(treasure)0xFFFFCF68.toInt()else when(power){
+        Power.SPEED->0xFFFFD35C.toInt();Power.MAGNET->0xFF76E8FF.toInt();Power.SHIELD->0xFF71F0C1.toInt()
+        Power.DOUBLE->0xFFFF88D9.toInt();Power.MEGA->0xFFC5A1FF.toInt();else->0xFFFFFFFF.toInt()
+    }
+    private fun bitmap(power:Power,treasure:Boolean):Bitmap {
+        val key=if(treasure)100 else power.ordinal
+        return icons.getOrPut(key){
+            val b=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888);val c=Canvas(b);c.scale(2f,2f)
+            val col=color(power,treasure)
+            circle(c,32f,34f,29f,0x77070B18)
+            fill(Color.WHITE);p.shader=RadialGradient(25f,22f,37f,intArrayOf(0xFF52617E.toInt(),0xFF19263D.toInt(),0xFF080D1C.toInt()),null,Shader.TileMode.CLAMP)
+            c.drawCircle(32f,31f,27f,p);p.shader=null
+            stroke(col,2.4f);c.drawCircle(32f,31f,26f,p)
+            stroke(0x77FFFFFF,1.3f);c.drawArc(9f,8f,55f,54f,198f,114f,false,p)
+            if(treasure){
+                rect(c,14f,27f,50f,46f,4f,0xFF77401F.toInt())
+                rect(c,14f,22f,50f,35f,4f,0xFFFFC45B.toInt())
+                rect(c,18f,25f,46f,30f,2f,0xFFFFE7A8.toInt())
+                rect(c,17f,32f,22f,46f,1f,0xFFE7A347.toInt());rect(c,42f,32f,47f,46f,1f,0xFFE7A347.toInt())
+                rect(c,28f,31f,36f,40f,2f,0xFFFFE6A4.toInt());circle(c,32f,35f,1.8f,0xFF63391D.toInt())
+            }else when(power){
+                Power.SPEED->{
+                    polygon(c,0xFFB36B25.toInt(),34f,10f,16f,34f,30f,34f,25f,54f,49f,26f,35f,26f)
+                    polygon(c,0xFFFFF1A2.toInt(),35f,9f,17f,32f,31f,32f,26f,50f,47f,25f,34f,25f)
+                }
+                Power.MAGNET->{
+                    stroke(0xFF121D31.toInt(),13f);c.drawArc(19f,14f,45f,43f,0f,180f,false,p)
+                    stroke(0xFFBFCDE2.toInt(),9f);c.drawArc(19f,14f,45f,43f,0f,180f,false,p)
+                    rect(c,14f,16f,24f,31f,2f,0xFFFF657B.toInt());rect(c,40f,16f,50f,31f,2f,0xFF54C9FF.toInt())
+                    rect(c,14f,15f,24f,20f,1f,0xFFF9F7FF.toInt());rect(c,40f,15f,50f,20f,1f,0xFFF9F7FF.toInt())
+                }
+                Power.SHIELD->{
+                    polygon(c,0xFFB0FFE4.toInt(),32f,12f,49f,19f,46f,39f,32f,51f,18f,39f,15f,19f)
+                    polygon(c,0xFF208B91.toInt(),32f,16f,44f,22f,41f,37f,32f,46f,23f,37f,20f,22f)
+                    polygon(c,0xFF5FEFC9.toInt(),32f,16f,32f,46f,23f,37f,20f,22f)
+                    stroke(0xFFF2FFFD.toInt(),3f);path.reset();path.moveTo(25f,31f);path.lineTo(30f,36f);path.lineTo(39f,26f);c.drawPath(path,p)
+                }
+                Power.DOUBLE->{
+                    polygon(c,0xFF70285E.toInt(),16f,17f,48f,17f,53f,31f,48f,45f,16f,45f,11f,31f)
+                    stroke(0xFFFFB8ED.toInt(),1.7f);c.drawRoundRect(14f,19f,50f,44f,6f,6f,p)
+                    fill(0xFFFFF2CA.toInt());p.textSize=21f;p.typeface=Typeface.create("sans-serif-black",Typeface.BOLD);p.textAlign=Paint.Align.CENTER;c.drawText("2×",32f,38f,p)
+                }
+                Power.MEGA->{
+                    polygon(c,0xFF7556D0.toInt(),32f,9f,49f,29f,32f,53f,15f,29f)
+                    polygon(c,0xFFF2D8FF.toInt(),32f,9f,32f,29f,15f,29f)
+                    polygon(c,0xFFB78DFF.toInt(),32f,9f,49f,29f,32f,29f)
+                    polygon(c,0xFF9163F4.toInt(),15f,29f,32f,29f,32f,53f)
+                    polygon(c,0xFFF8EDFF.toInt(),32f,16f,35f,26f,44f,29f,35f,32f,32f,42f,29f,32f,20f,29f,29f,26f)
+                }
+                else->circle(c,32f,31f,9f,col)
+            }
+            b
+        }
+    }
+    fun pickup(c:Canvas,x:Float,y:Float,r:Float,power:Power,treasure:Boolean,cache:Boolean,time:Float,detail:Boolean){
+        val col=color(power,treasure);val phase=time*4f+x*.018f+y*.009f
+        val lift=if(detail)sin(phase)*2f else 0f;val cy=y+lift
+        circle(c,x,y+5f,r*.82f,0x44050A15)
+        if(detail){val wave=(sin(phase)+1f)*.5f;circle(c,x,cy,r*(1.15f+wave*.18f),tint(col,32));stroke(tint(col,100),1.4f);c.drawArc(x-r*1.25f,cy-r*1.25f,x+r*1.25f,cy+r*1.25f,time*70f+x,105f,false,p)
+            for(i in 0..2){val a=phase*.6f+i*2.0944f;circle(c,x+cos(a)*r*1.23f,cy+sin(a)*r*1.23f,1.2f,tint(col,210))}
+        }
+        val b=bitmap(power,treasure);fill(Color.WHITE);dst.set(x-r,cy-r,x+r,cy+r);c.drawBitmap(b,null,dst,p)
+        if(cache && !treasure){circle(c,x+r*.65f,cy-r*.62f,4.2f,0xFFFFD16A.toInt());circle(c,x+r*.65f,cy-r*.62f,1.6f,0xFF603B25.toInt())}
+    }
+    fun hudIcon(c:Canvas,x:Float,y:Float,r:Float,power:Power){
+        val b=bitmap(power,false);fill(Color.WHITE);dst.set(x-r,y-r,x+r,y+r);c.drawBitmap(b,null,dst,p)
+    }
+    fun remains(c:Canvas,x:Float,y:Float,col:Int,time:Float){
+        val q=(sin(time*5f+x*.04f)+1f)*.5f
+        circle(c,x,y,7f,tint(col,40+(q*30).toInt()))
+        polygon(c,tint(col,255),x,y-6f,x+4f,y-1f,x+2f,y+5f,x-3f,y+3f,x-4f,y-1f)
+        polygon(c,0xCCFFFFFF.toInt(),x,y-6f,x,y,x-4f,y-1f)
+        circle(c,x+3f,y-3f,1.3f,0xCCFFFFFF.toInt())
+    }
+    fun moon(c:Canvas,x:Float,y:Float,r:Float){
+        val b=planet(0);fill(Color.WHITE);p.alpha=95;dst.set(x-r,y-r,x+r,y+r);c.drawBitmap(b,null,dst,p);p.alpha=255
+    }
+    private fun planet(kind:Int):Bitmap=planets.getOrPut(kind){
+        val b=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);val c=Canvas(b)
+        val r=if(kind==2)76f else 91f
+        val col=when(kind){0->0xFFB2BBCB.toInt();1->0xFF4C8DC7.toInt();2->0xFFD8A66C.toInt();else->0xFF856FBA.toInt()}
+        if(kind==2){c.save();c.rotate(-24f,128f,128f);stroke(0x889DD6EC.toInt(),12f);c.drawOval(8f,94f,248f,162f,p);stroke(0x77EBD2AD,4f);c.drawOval(4f,89f,252f,167f,p);c.restore()}
+        fill(Color.WHITE);p.shader=RadialGradient(94f,88f,r*1.8f,intArrayOf(0xFFEBEEF8.toInt(),col,0xFF17223D.toInt()),floatArrayOf(0f,.45f,1f),Shader.TileMode.CLAMP);c.drawCircle(128f,128f,r,p);p.shader=null
+        c.save();path.reset();path.addCircle(128f,128f,r,Path.Direction.CW);c.clipPath(path)
+        val rng=kotlin.random.Random(700+kind)
+        if(kind==0){repeat(27){val x=45+rng.nextFloat()*166;val y=45+rng.nextFloat()*166;val rr=4+rng.nextFloat()*15;circle(c,x,y,rr,0x33404A63);stroke(0x447F899D,1.8f);c.drawArc(x-rr,y-rr,x+rr,y+rr,195f,155f,false,p)}}
+        else {for(i in 0..7){val y=55f+i*21f;stroke(if(i%2==0)0x335CE3DF else 0x33491F54,6f+i%3*3f);path.reset();path.moveTo(35f,y);path.cubicTo(95f,y-13f,154f,y+14f,222f,y-4f);c.drawPath(path,p)}}
+        c.restore()
+        stroke(tint(col,100),2.4f);c.drawCircle(128f,128f,r,p)
+        if(kind==2){c.save();c.rotate(-24f,128f,128f);stroke(0xBBE5CAA3.toInt(),10f);c.drawArc(8f,94f,248f,162f,0f,180f,false,p);stroke(0x88F8E1B7.toInt(),3f);c.drawArc(4f,89f,252f,167f,0f,180f,false,p);c.restore()}
+        b
+    }
+    private fun nebulaBitmap():Bitmap {
+        nebula?.let{return it}
+        val b=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);val c=Canvas(b);c.drawColor(0xFF080E20.toInt())
+        for(i in 0..5){val x=50f+(i*137%415);val y=65f+(i*173%400);val col=if(i%2==0)0x55452A85 else 0x44306E9B
+            fill(Color.WHITE);p.shader=RadialGradient(x,y,180f,intArrayOf(col,0x00142040),null,Shader.TileMode.CLAMP);c.drawCircle(x,y,180f,p);p.shader=null}
+        nebula=b;return b
+    }
+    private fun wrap(value:Float,span:Float):Float=((value%span)+span)%span
+    /** Screen-space parallax behind gameplay. Planets are decorative and never collide. */
+    fun space(c:Canvas,l:Float,t:Float,r:Float,b:Float,camX:Float,camY:Float,time:Float,detail:Boolean){
+        val w=r-l;val h=b-t;if(w<=0f || h<=0f)return
+        c.save();c.clipRect(l,t,r,b)
+        val sky=nebulaBitmap();fill(Color.WHITE);dst.set(l,t,r,b);c.drawBitmap(sky,null,dst,p)
+        for(i in starX.indices){val layer=if(i%3==0).055f else .025f;val x=l+wrap(starX[i]*w-camX*layer,w);val y=t+wrap(starY[i]*h-camY*layer,h)
+            val a=if(detail)(95f+sin(time*1.5f+i)*36f).toInt() else 92
+            circle(c,x,y,if(i%9==0)1.55f else .7f,tint(0xFFBBD7FF.toInt(),a))}
+        val size=min(w,h);val margin=size*.40f
+        for(i in 0..3){val rr=size*(if(i==2).21f else if(i==0).13f else .10f)
+            val x=l+wrap(w*(.12f+i*.29f)-camX*(.045f+i*.008f)+margin,w+2*margin)-margin
+            val y=t+wrap(h*(.16f+i*.26f)-camY*(.04f+i*.007f)+margin,h+2*margin)-margin
+            val sprite=planet(i);fill(Color.WHITE);p.alpha=if(i==2)155 else 128;dst.set(x-rr,y-rr,x+rr,y+rr);c.drawBitmap(sprite,null,dst,p);p.alpha=255
+        }
+        if(detail){val q=time%18f;if(q<1.6f){val x=l+w*(1.1f-q*.7f);val y=t+h*(.12f+q*.17f);stroke(0x6678D9FF,1.8f);c.drawLine(x,y,x+size*.12f,y-size*.07f,p);circle(c,x,y,2f,0xCCDBF7FF.toInt())}}
+        c.restore()
+    }
+    fun release(){icons.values.forEach{it.recycle()};planets.values.forEach{it.recycle()};nebula?.recycle();nebula=null;icons.clear();planets.clear()}
+}
