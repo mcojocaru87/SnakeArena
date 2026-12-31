@@ -9,8 +9,8 @@ android {
         applicationId = "com.snakearena.game"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "3.0.0-rc1"
+        versionCode = 11
+        versionName = "4.0.0-rc1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
