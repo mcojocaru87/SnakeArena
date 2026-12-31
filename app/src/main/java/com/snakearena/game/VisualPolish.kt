@@ -86,6 +86,23 @@ internal class VisualPolish {
         val b=bitmap(power,treasure);fill(Color.WHITE);dst.set(x-r,cy-r,x+r,cy+r);c.drawBitmap(b,null,dst,p)
         if(cache && !treasure){circle(c,x+r*.65f,cy-r*.62f,4.2f,0xFFFFD16A.toInt());circle(c,x+r*.65f,cy-r*.62f,1.6f,0xFF603B25.toInt())}
     }
+    fun portal(c:Canvas,x:Float,y:Float,time:Float,detail:Boolean){
+        circle(c,x,y,39f,0x444A2C91)
+        stroke(0xAA9375FF.toInt(),3f);c.drawCircle(x,y,36f,p)
+        stroke(0xBBD8C6FF.toInt(),2f);c.drawArc(x-29,y-29,x+29,y+29,if(detail)time*100f else 0f,125f,false,p)
+        circle(c,x,y,22f,0x664A2D8F)
+        if(detail)for(i in 0..5){val ang=time*2f+i*PI.toFloat()/3;circle(c,x+cos(ang)*30f,y+sin(ang)*30f,2.4f,0xBBE2B8FF.toInt())}
+    }
+    fun giantFood(c:Canvas,x:Float,y:Float,color:Int,value:Int,moving:Boolean,time:Float,detail:Boolean){
+        val r=if(value>=8)13f else 9f
+        circle(c,x,y,r+3f,tint(color,65));circle(c,x,y,r,color);circle(c,x-r*.28f,y-r*.35f,r*.35f,0xBFFFFFFF.toInt())
+        if(moving){stroke(0xAACEEFFF.toInt(),2f);val a=if(detail)time*120f else 0f;c.drawArc(x-r-4,y-r-4,x+r+4,y+r+4,a,150f,false,p)}
+        fill(0xFF151728.toInt());p.textSize=if(value>=8)10f else 8f;p.textAlign=Paint.Align.CENTER;c.drawText("×"+value,x,y+3f,p)
+    }
+    fun breath(c:Canvas,x:Float,y:Float,angle:Float,r:Float,age:Float,color:Int){
+        val q=(age/1.1f).coerceIn(0f,1f)
+        for(i in 0..12){val spread=(i-6)*.08f;val d=r*(1.3f+q*7f+i*.22f);circle(c,x+cos(angle+spread)*d,y+sin(angle+spread)*d,r*(.24f+(1-q)*.25f),tint(color,((1-q)*170).toInt()))}
+    }
     fun hudIcon(c:Canvas,x:Float,y:Float,r:Float,power:Power){
         val b=bitmap(power,false);fill(Color.WHITE);dst.set(x-r,y-r,x+r,y+r);c.drawBitmap(b,null,dst,p)
     }

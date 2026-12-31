@@ -75,6 +75,7 @@ internal class PremiumArt {
         }
         paint.style=Paint.Style.FILL;paint.color=Color.WHITE;dst.set(-r*2.7f,-r*2.7f,r*2.7f,r*2.7f)
         c.drawBitmap(b,null,dst,paint)
+        if(stage>=5){val blink=(time+color.and(15)*.13f)%5.2f;if(blink in 4.95f..5.10f){for(d in -1..1 step 2){oval(c,r*.12f,d*r*.55f-r*.13f,r*.71f,d*r*.55f+r*.13f,shade(color,-.27f))}}}
         if(bite>0f)mouthLocal(c,r,color,bite)
         c.restore()
     }

@@ -236,7 +236,7 @@ private class GameView(private val host: Activity) : View(host) {
         if(runMode==RunMode.DRAGON_WARS && progress.bestStage<5){runMode=RunMode.ENDLESS;practice=false;royale=false}
         audio.silence();saveOptions(); releaseControls()
         matchId=java.util.UUID.randomUUID().toString();runCoins=0;lastStage=0;evolutionFxUntil=0f;lastEventCount=0;resultFxStart=0L;lastSwallowSound=-100f
-        game = Arena(if(practice) 0 else if(runMode==RunMode.BOSS_RUSH)max(1,difficulty) else difficulty, name, skin, royale = royale && !practice, worldSize=sizes[sizeIndex], participantCount=if(practice)25 else if(runMode==RunMode.BOSS_RUSH)25 else counts[countIndex], friendly=difficulty==0 && runMode==RunMode.ENDLESS, practice=practice, adaptive=adaptive, specials=specials || themeIndex>=8, theme=themeIndex, dragon=progress.activeDragon,mode=runMode,lineage=lineage,chapter=NextLevel.chapterIndex(progress.chapter))
+        game = Arena(if(practice) 0 else if(runMode==RunMode.BOSS_RUSH)max(1,difficulty) else difficulty, name, skin, royale = royale && !practice, worldSize=sizes[sizeIndex], participantCount=if(practice)25 else if(runMode==RunMode.BOSS_RUSH)25 else counts[countIndex], friendly=difficulty==0 && runMode==RunMode.ENDLESS, practice=practice, adaptive=adaptive, specials=specials || themeIndex>=8, theme=themeIndex, dragon=progress.activeDragon,mode=runMode,lineage=lineage,chapter=NextLevel.chapterIndex(progress.chapter),legendary=true,rivalId=progress.rival,skill=progress.skill)
         lastStage=game!!.evolutionStage
         camX=game!!.player.x;camY=game!!.player.y
         runXp=0;previousPickups=0;previousRescues=0;cameraZoom=.82f;fps=60f;runBestPlace=101
@@ -337,7 +337,7 @@ private class GameView(private val host: Activity) : View(host) {
                 lastFood=a.collectedFood
                 val stage=a.evolutionStage
                 if(stage>lastStage){lastStage=stage;evolutionFxUntil=a.elapsed+1.7f;flashUntil=a.elapsed+2f;flashMessage=NextLevel.stageName(stage,lineage,romanian)+"!";if(quality)burst(a.player,65);cue(7)}
-                if(a.eventCount>lastEventCount){lastEventCount=a.eventCount;flashMessage=tr("COMOARĂ APĂRUTĂ!","TREASURE EVENT!");flashUntil=a.elapsed+2f;cue(8)}
+                if(a.eventCount>lastEventCount){lastEventCount=a.eventCount;flashMessage=LegendaryRules.eventName(a.eventKind,romanian)+"!";flashUntil=a.elapsed+2f;cue(8)}
                 val boosting=a.player.boosting && a.player.score>12
                 if(boosting && !lastBoostSound && sound)audio.effect(5)
                 lastBoostSound=boosting
@@ -345,7 +345,7 @@ private class GameView(private val host: Activity) : View(host) {
                 lastScore=a.player.score
                 if(a.player.kills>previousKills || a.player.pickups>previousPickups) {
                     flashUntil=a.elapsed+1.15f
-                    flashMessage=if(a.player.kills>previousKills) "NICE MOVE!" else a.player.lastPower.name+"!"
+                    flashMessage=if(a.player.kills>previousKills) (if(a.combo>1) "COMBO ×"+a.combo else "NICE MOVE!") else a.player.lastPower.name+"!"
                     if(quality) burst(a.player,24)
                     cue(if(a.player.kills>previousKills) 1 else 2)
                 }
@@ -880,11 +880,14 @@ private class GameView(private val host: Activity) : View(host) {
             paint.style=Paint.Style.STROKE;paint.color=0xFFFF657A.toInt();paint.strokeWidth=5f
             c.drawRect(z,z,edge,edge,paint);paint.style=Paint.Style.FILL
         }
+        for(portal in a.portals)if(portal.x in l-60..r+60 && portal.y in t-60..b+60)polishArt.portal(c,portal.x,portal.y,a.elapsed,quality && !batterySaver)
+        if(!a.practice && !a.royale && !a.vaultFound && a.vault.x in l..r && a.vault.y in t..b)polishArt.portal(c,a.vault.x,a.vault.y,a.elapsed,false)
         for (o in a.food) if (!o.eaten && o.x in l..r && o.y in t..b) {
             if(o.power!=Power.FOOD) {
                 polishArt.pickup(c,o.x,o.y,19f,o.power,o.treasure,o.cache,a.elapsed,quality && !batterySaver)
             } else {
-                if(o.remains && quality && !batterySaver)polishArt.remains(c,o.x,o.y,skins[o.color],a.elapsed)
+                if(o.value>1)polishArt.giantFood(c,o.x,o.y,skins[o.color],o.value,o.drift!=0f,a.elapsed,quality && !batterySaver)
+                else if(o.remains && quality && !batterySaver)polishArt.remains(c,o.x,o.y,skins[o.color],a.elapsed)
                 else if(quality && !batterySaver) art.food(c,o.x,o.y,themeIndex,skins[o.color]) else circle(c,o.x,o.y,4.7f,skins[o.color])
             }
         }
@@ -976,7 +979,7 @@ private class GameView(private val host: Activity) : View(host) {
                 c.drawCircle(v.x,v.y,v.radius+9f,paint)
                 crown(c,v.x,v.y-v.radius-27f+sin(a.elapsed*5f)*3f,12f)
             }
-            text(c,if(v.boss) (if(v.bossPhase==1)tr("ATENȚIE","WARNING") else if(v.bossPhase==2)tr("ATAC","CHARGE") else if(v.bossPhase==3)tr("REPAUS","RECOVERY") else "BOSS")+" • "+v.name else v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true,translate=false)
+            text(c,if(v.boss) (if(v.bossPhase==1)tr("ATENȚIE","WARNING") else if(v.bossPhase==2)tr("ATAC","CHARGE") else if(v.bossPhase==3)tr("REPAUS","RECOVERY") else "BOSS")+" • "+LegendaryRules.bosses[themeIndex] else if(v.id==a.rivalId) "RIVAL • "+v.name else v.name,v.x,v.y-v.radius-9,15f,if(v===p) skins[0] else white,true,translate=false)
         }
         if(p.alive && quality && !batterySaver)for(fx in a.consumeFx){
             val q=((a.elapsed-fx.born)/.24f).coerceIn(0f,1f)
@@ -1017,6 +1020,8 @@ private class GameView(private val host: Activity) : View(host) {
             val dx=pointerX-originX;val dy=pointerY-originY;val d=hypot(dx,dy).coerceAtLeast(1f)
             circle(c,originX+dx*min(1f,24f/d),originY+dy*min(1f,24f/d),12f,0xAAFFFFFF.toInt())
         } else text(c,"DRAG TO STEER",if(rightBoost)75f else w-75,h-73,11f,muted,true)
+        if(a.combo>1 || a.elapsed<a.frenzyUntil)text(c,(if(a.combo>1)"COMBO ×"+a.combo+"  " else "")+(if(a.elapsed<a.frenzyUntil)"FRENZY ×2" else ""),w/2,h-117,12f,skins[0],true,translate=false)
+        if(a.elapsed-a.abilityAt in 0f..1.1f && quality && !batterySaver)polishArt.breath(c,w/2+(p.x-focusX)*zoom,h/2+(p.y-focusY)*zoom,p.angle,p.radius*zoom,a.elapsed-a.abilityAt,lineageColor())
         val activeCount=(if(p.mega>0f || p.magnet>0f)1 else 0)+(if(p.shield>0f && !a.practice)1 else 0)+(if(p.speedPower>0f)1 else 0)+(if(p.doublePoints>0f)1 else 0)
         var iconX=w/2-(activeCount-1)*24f
         val powerY=if(a.mode.ordinal>=3)115f else 108f
