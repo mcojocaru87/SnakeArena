@@ -5,12 +5,25 @@ import kotlin.random.Random
 
 internal data class Point(val x: Float, val y: Float)
 internal enum class Power { FOOD, MAGNET, SHIELD, SPEED, DOUBLE, MEGA }
-internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD, val cache:Boolean=false, val treasure:Boolean=false)
+internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD, val cache:Boolean=false, val treasure:Boolean=false, val remains:Boolean=false)
 internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float, var y: Float, var angle: Float, var score: Int) {
     var boss=false
     var bossPhase=0
     var bossAge=0f
     var bossAim=0f
+    var biteAt=-100f
+        private set
+    var biteDuration=BiteMotion.NORMAL
+        private set
+    var swallowAt=-100f
+        private set
+    var swallowColor=0
+        private set
+    fun consumeVisual(time:Float,orb:Orb) {
+        val strong=orb.remains
+        if(time-biteAt>=biteDuration || strong && biteDuration!=BiteMotion.REMAINS){biteAt=time;biteDuration=if(strong)BiteMotion.REMAINS else BiteMotion.NORMAL}
+        if(strong){swallowAt=time;swallowColor=orb.color}
+    }
     var desired = angle
     var kills = 0
     var alive = true
@@ -49,6 +62,8 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     val evolutionFood:Int get()=collectedFood+if(mode==RunMode.DRAGON_WARS)2000 else 0
     val evolutionStage:Int get()=Evolution.stage(evolutionFood)
     val wave:Int get()=if(mode==RunMode.SURVIVAL)(1+elapsed.toInt()/30).coerceAtMost(6) else 1
+    val consumeFx=ArrayList<ConsumeFx>(32)
+    val defeatFx=ArrayList<DefeatFx>(16)
     var eventCount=0
         private set
     private var nextEvent=18f
@@ -280,6 +295,8 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     fun step(dt: Float = STEP) {
         if (finished) return
         elapsed += dt
+        consumeFx.removeAll { elapsed-it.born>.45f }
+        defeatFx.removeAll { elapsed-it.born>.48f }
         event()
         abilityCooldown=(abilityCooldown-dt).coerceAtLeast(0f)
         if(practice) player.shield=Float.POSITIVE_INFINITY
@@ -340,6 +357,8 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
                         continue
                     }
                     o.eaten=true
+                    s.consumeVisual(elapsed,o)
+                    if(s===player){if(consumeFx.size>=32)consumeFx.removeAt(0);consumeFx.add(ConsumeFx(o.x,o.y,o.color,elapsed,o.remains,o.power,o.treasure))}
                     when(o.power) {
                         Power.FOOD -> { s.score+=if(s.doublePoints>0f) 4 else 2; if(s===player){collectedFood++;val stage=evolutionStage;if(stage>evolvedStage){evolvedStage=stage;if(stage>=5)s.magnet=max(s.magnet,8f);if(stage==7)s.shield=max(s.shield,5f);if(stage==8)s.mega=max(s.mega,6f)}} }
                         Power.MAGNET -> s.magnet=8f
@@ -404,8 +423,10 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             if (s === player) lastDeathCause = if (killer != null) "Eliminated by "+killer.name else if(royale && safeInset > 0) "Outside the safe zone" else "Hit the arena border"
             if (killer != null) killer.kills++
             if(s.boss && killer===player){bossKills++;food.add(Orb(s.x,s.y,10,power=Power.MEGA,treasure=true))}
-            food.add(Orb(s.x, s.y, s.skin))
-            for ((i, p) in s.body.withIndex()) if (i % 2 == 0) food.add(Orb(p.x, p.y, s.skin))
+            if(defeatFx.size>=16)defeatFx.removeAt(0)
+            defeatFx.add(DefeatFx(s.x,s.y,s.skin,elapsed))
+            food.add(Orb(s.x, s.y, s.skin, remains=true))
+            for ((i, p) in s.body.withIndex()) if (i % 2 == 0) food.add(Orb(p.x, p.y, s.skin, remains=true))
         }
         food.removeAll { it.eaten }
         if(royale && safeInset>0f) { val z=safeInset;food.removeAll { it.x<z || it.y<z || it.x>worldSize-z || it.y>worldSize-z } }
