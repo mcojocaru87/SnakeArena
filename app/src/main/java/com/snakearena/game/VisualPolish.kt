@@ -121,6 +121,38 @@ internal class VisualPolish {
             fill(Color.WHITE);p.shader=RadialGradient(x,y,180f,intArrayOf(col,0x00142040),null,Shader.TileMode.CLAMP);c.drawCircle(x,y,180f,p);p.shader=null}
         nebula=b;return b
     }
+    private var skyTheme=-1
+    private var skySize=0f
+    private var skyObjects=emptyList<Celestial>()
+    fun worldSpace(c:Canvas,l:Float,t:Float,r:Float,b:Float,size:Float,theme:Int,time:Float,detail:Boolean){
+        if(r<=l || b<=t)return
+        c.save();c.clipRect(l,t,r,b)
+        val sky=nebulaBitmap()
+        fill(0xFF080E20.toInt());c.drawRect(l,t,r,b,p)
+        fill(Color.WHITE);dst.set(0f,0f,size,size);c.drawBitmap(sky,null,dst,p)
+        // Each star belongs to a world tile, not a viewport. Camera movement never wraps a planet.
+        val tile=512f
+        val ix0=floor(l/tile).toInt().coerceAtLeast(0);val ix1=floor(r/tile).toInt().coerceAtMost(ceil(size/tile).toInt()-1)
+        val iy0=floor(t/tile).toInt().coerceAtLeast(0);val iy1=floor(b/tile).toInt().coerceAtMost(ceil(size/tile).toInt()-1)
+        for(iy in iy0..iy1)for(ix in ix0..ix1)for(i in 0 until 34){
+            val j=(i+ix*13+iy*7)%starX.size
+            val x=(ix+starX[j])*tile;val y=(iy+starY[j])*tile
+            if(x in l..r && y in t..b && x<=size && y<=size){
+                val alpha=if(detail)(95f+sin(time*1.5f+j)*36f).toInt() else 92
+                circle(c,x,y,if(i%9==0)1.55f else .8f,tint(0xFFBBD7FF.toInt(),alpha))
+            }
+        }
+        worldPlanets(c,l,t,r,b,size,theme)
+        c.restore()
+    }
+    fun worldPlanets(c:Canvas,l:Float,t:Float,r:Float,b:Float,size:Float,theme:Int){
+        if(skyTheme!=theme || skySize!=size){skyTheme=theme;skySize=size;skyObjects=WorldSky.objects(theme,size)}
+        for(obj in skyObjects)if(obj.visible(l,t,r,b)){
+            val sprite=planet(obj.kind);fill(Color.WHITE);p.alpha=if(theme==9)95 else 155
+            dst.set(obj.x-obj.radius,obj.y-obj.radius,obj.x+obj.radius,obj.y+obj.radius)
+            c.drawBitmap(sprite,null,dst,p);p.alpha=255
+        }
+    }
     private fun wrap(value:Float,span:Float):Float=((value%span)+span)%span
     /** Screen-space parallax behind gameplay. Planets are decorative and never collide. */
     fun space(c:Canvas,l:Float,t:Float,r:Float,b:Float,camX:Float,camY:Float,time:Float,detail:Boolean){

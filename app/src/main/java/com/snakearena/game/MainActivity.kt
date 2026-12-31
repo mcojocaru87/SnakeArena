@@ -861,8 +861,8 @@ private class GameView(private val host: Activity) : View(host) {
         val l = focusX-cx/zoom; val r = focusX+cx/zoom
         val t = focusY-cy/zoom; val b = focusY+cy/zoom
         c.save(); c.translate(cx,cy); c.scale(zoom,zoom); c.translate(-focusX,-focusY)
-        if(themeIndex==0 || themeIndex==3 || themeIndex==10)polishArt.space(c,l,t,r,b,focusX,focusY,a.elapsed,quality && !batterySaver)
-        else {art.floor(c,l,t,r,b,themeIndex,themeBg[themeIndex],themeGrid[themeIndex]);if(themeIndex==9)polishArt.moon(c,l+(r-l)*.80f,t+(b-t)*.18f,min(r-l,b-t)*.16f)}
+        if(themeIndex==0 || themeIndex==3 || themeIndex==10)polishArt.worldSpace(c,l,t,r,b,a.worldSize,themeIndex,a.elapsed,quality && !batterySaver)
+        else {art.floor(c,l,t,r,b,themeIndex,themeBg[themeIndex],themeGrid[themeIndex]);if(themeIndex==9)polishArt.worldPlanets(c,l,t,r,b,a.worldSize,themeIndex)}
         for(zone in a.hazards) if(zone.x in l-zone.radius..r+zone.radius && zone.y in t-zone.radius..b+zone.radius){
             art.zone(c,zone.x,zone.y,zone.radius,themeIndex,a.elapsed,a.zoneActive(),quality && !batterySaver)
         }
