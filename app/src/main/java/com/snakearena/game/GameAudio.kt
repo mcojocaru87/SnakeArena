@@ -59,6 +59,8 @@ internal class GameAudio {
                     4->notes(intArrayOf(84),.045,.10)
                     5->notes(intArrayOf(55,67),.06,.18)
                     6->notes(intArrayOf(72,76,79,84),.12,.22)
+                    7->notes(intArrayOf(60,67,72,76,79,84,88),.09,.24)
+                    8->notes(intArrayOf(79,83,86,91),.10,.18)
                     else->notes(intArrayOf(76),.05,.16)
                 }
             )?.also{cues[kind]=it}

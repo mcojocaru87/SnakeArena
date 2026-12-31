@@ -10,6 +10,8 @@ internal class PremiumArt {
     private val heads=HashMap<Long,Bitmap>()
     private val foods=HashMap<Long,Bitmap>()
     private val floors=HashMap<Int,BitmapShader>()
+    private val scales=HashMap<Int,Bitmap>()
+    private val dst=RectF()
     fun shade(c:Int,amount:Float):Int {
         fun channel(x:Int)=if(amount>=0) (x+(255-x)*amount).toInt() else (x*(1+amount)).toInt()
         return Color.rgb(channel(Color.red(c)).coerceIn(0,255),channel(Color.green(c)).coerceIn(0,255),channel(Color.blue(c)).coerceIn(0,255))
@@ -27,18 +29,8 @@ internal class PremiumArt {
     private fun headBitmap(color:Int,stage:Int):Bitmap {
         val key=(color.toLong() shl 4) xor stage.toLong()
         return heads.getOrPut(key) {
-            val bitmap=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888)
-            val c=Canvas(bitmap);c.translate(64f,64f)
-            if(stage>=5) {
-                for(sign in intArrayOf(-1,1)) {
-                    val d=sign.toFloat()
-                    poly(c,shade(color,-.55f),-5f,10*d,-46f,48*d,-53f,17*d,-24f,6*d)
-                    poly(c,shade(color,.15f),-9f,12*d,-43f,43*d,-31f,16*d)
-                    poly(c,shade(color,-.25f),-9f,12*d,-31f,16*d,-50f,17*d)
-                    paint.color=shade(color,.55f);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f
-                    c.drawLine(-9f,12*d,-43f,43*d,paint);c.drawLine(-9f,12*d,-50f,17*d,paint)
-                }
-            }
+            val bitmap=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888)
+            val c=Canvas(bitmap);c.scale(2f,2f);c.translate(64f,64f)
             if(stage>=2) for(d in floatArrayOf(-1f,1f)) {
                 if(stage==2) oval(c,-24f,-28f,8f,28f,shade(color,-.35f))
                 poly(c,0xFF3A2633.toInt(),-9f,d*13f,-24f,d*27f,4f,d*16f)
@@ -63,14 +55,29 @@ internal class PremiumArt {
             bitmap
         }
     }
-    fun head(c:Canvas,x:Float,y:Float,r:Float,angle:Float,color:Int,stage:Int) {
+    fun head(c:Canvas,x:Float,y:Float,r:Float,angle:Float,color:Int,stage:Int,lineage:Int=0,time:Float=0f) {
         val b=headBitmap(color,stage)
         c.save();c.translate(x,y);c.rotate(angle*180f/PI.toFloat())
         paint.shader=null;paint.style=Paint.Style.FILL;paint.color=Color.WHITE
-        c.drawBitmap(b,null,RectF(-r*2.7f,-r*2.7f,r*2.7f,r*2.7f),paint);c.restore()
+        if(stage>=5 && lineage!=1){
+            val flap=.78f+sin(time*7f)*.22f
+            for(sign in -1..1 step 2){
+                val d=sign.toFloat();val tip=r*(if(lineage==2)2.9f else 2.2f)*flap
+                poly(c,shade(color,-.55f),-r*.4f,d*r*.5f,-r*1.6f,d*tip,-r*2.7f,d*tip*.46f,-r*1.2f,d*r*.36f)
+                poly(c,shade(color,.24f),-r*.4f,d*r*.5f,-r*1.6f,d*tip,-r*1.8f,d*tip*.42f)
+                paint.style=Paint.Style.STROKE;paint.color=shade(color,.6f);paint.strokeWidth=r*.08f
+                c.drawLine(-r*.4f,d*r*.5f,-r*2.7f,d*tip*.46f,paint)
+            }
+        }
+        if(stage>=4 && lineage==1)for(sign in -1..1 step 2){
+            val d=sign.toFloat();c.save();c.translate(-r*.8f,d*r*1.25f);c.rotate(d*(24f+sin(time*4f)*8f));paint.style=Paint.Style.FILL;paint.color=Color.WHITE
+            dst.set(-r*1.8f,-r*1.8f,r*1.8f,r*1.8f);c.drawBitmap(b,null,dst,paint);c.restore()
+        }
+        paint.style=Paint.Style.FILL;paint.color=Color.WHITE;dst.set(-r*2.7f,-r*2.7f,r*2.7f,r*2.7f)
+        c.drawBitmap(b,null,dst,paint);c.restore()
     }
     private fun foodBitmap(theme:Int,color:Int):Bitmap {
-        val b=Bitmap.createBitmap(48,48,Bitmap.Config.ARGB_8888);val c=Canvas(b)
+        val b=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);val c=Canvas(b);c.scale(2f,2f)
         fun gem() {
             poly(c,shade(color,-.45f),24f,3f,40f,20f,24f,44f,8f,20f)
             poly(c,shade(color,.6f),24f,3f,24f,22f,8f,20f)
@@ -97,7 +104,36 @@ internal class PremiumArt {
         val key=(color.toLong() shl 4) xor theme.toLong()
         val b=foods.getOrPut(key){foodBitmap(theme,color)}
         paint.shader=null;paint.style=Paint.Style.FILL;paint.color=Color.WHITE
-        c.drawBitmap(b,null,RectF(x-7f,y-7f,x+7f,y+7f),paint)
+        dst.set(x-7f,y-7f,x+7f,y+7f);c.drawBitmap(b,null,dst,paint)
+    }
+    fun scaleMark(c:Canvas,x:Float,y:Float,r:Float,color:Int) {
+        val b=scales.getOrPut(color){
+            val bmp=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);val cv=Canvas(bmp)
+            paint.style=Paint.Style.FILL;paint.color=Color.WHITE;paint.shader=RadialGradient(24f,18f,46f,intArrayOf(shade(color,.6f),color,shade(color,-.4f)),null,Shader.TileMode.CLAMP)
+            cv.drawOval(5f,7f,59f,57f,paint);paint.shader=null
+            paint.style=Paint.Style.STROKE;paint.color=shade(color,-.35f);paint.strokeWidth=2.5f;cv.drawArc(6f,8f,58f,57f,10f,160f,false,paint)
+            bmp
+        }
+        paint.shader=null;paint.style=Paint.Style.FILL;paint.color=Color.WHITE;dst.set(x-r,y-r,x+r,y+r);c.drawBitmap(b,null,dst,paint)
+    }
+    fun zone(c:Canvas,x:Float,y:Float,r:Float,theme:Int,time:Float,active:Boolean,detail:Boolean){
+        val col=when(theme){1->0xFFB36C46.toInt();2->0xFF70DDF4.toInt();3->0xFFA889FF.toInt();4->0xFF78DA8C.toInt();5->0xFFFFD075.toInt();6->0xFFA5A07C.toInt();7->0xFFB1F4FF.toInt();8->if(active)0xFFFF6544.toInt()else 0xFF9A5941.toInt();9->0xFFD49DFF.toInt();else->0xFFFFE097.toInt()}
+        fill(c,(col and 0x00FFFFFF) or 0x28000000,x,y,r)
+        paint.style=Paint.Style.STROKE;paint.color=(col and 0x00FFFFFF) or 0xA0000000.toInt();paint.strokeWidth=2f;c.drawCircle(x,y,r,paint)
+        if(detail){
+            for(i in 0..5){val ang=i*PI.toFloat()/3+time*(if(theme==3)1.2f else .24f);val rr=r*(.55f+.12f*sin(time*2+i));val px=x+cos(ang)*rr;val py=y+sin(ang)*rr
+                when(theme){
+                    1->oval(c,px-8,py-4,px+8,py+4,col)
+                    2,3->{paint.style=Paint.Style.STROKE;paint.strokeWidth=2f;paint.color=col;c.drawArc(px-10,py-10,px+10,py+10,ang*57.3f,125f,false,paint)}
+                    5->fill(c,col,px,py,4f+sin(time*4+i)*1.5f)
+                    7->poly(c,col,px,py-7,px+4,py,px,py+7,px-4,py)
+                    8->fill(c,col,px,py,if(active)6f else 2f)
+                    9->oval(c,px-4,py-7,px+4,py+7,col)
+                    else->fill(c,col,px,py,3f)
+                }
+            }
+        }
+        paint.style=Paint.Style.FILL
     }
     fun floor(c:Canvas,l:Float,t:Float,r:Float,b:Float,theme:Int,bg:Int,accent:Int) {
         val shader=floors.getOrPut(theme) {
@@ -123,5 +159,5 @@ internal class PremiumArt {
         }
         paint.style=Paint.Style.FILL;paint.color=Color.WHITE;paint.shader=shader;c.drawRect(l,t,r,b,paint);paint.shader=null
     }
-    fun release(){heads.values.forEach{it.recycle()};foods.values.forEach{it.recycle()};heads.clear();foods.clear();floors.clear()}
+    fun release(){heads.values.forEach{it.recycle()};foods.values.forEach{it.recycle()};scales.values.forEach{it.recycle()};heads.clear();foods.clear();scales.clear();floors.clear()}
 }

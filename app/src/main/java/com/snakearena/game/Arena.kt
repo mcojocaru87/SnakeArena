@@ -95,6 +95,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     val won: Boolean get() {
         if(practice || !player.alive)return false
         if(royale)return aliveCount==1
+        if(mode==RunMode.ENDLESS)return false
         return NextLevel.goal(mode,chapter,collectedFood,player.kills,bossKills,treasures,player.score,elapsed)
     }
     val timedOut:Boolean get()=mode.seconds>0 && elapsed>=mode.seconds && !won
@@ -161,6 +162,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             1 + id % 11, x, y, rng.nextFloat() * 6.283185f, if(assisted) rng.nextInt(12,85) else rng.nextInt(16,150))
         if((specialsEnabled && difficulty>0 || mode==RunMode.BOSS_RUSH) && id==participantCount-1) { s.boss=true;s.score=if(mode==RunMode.BOSS_RUSH)240+bossKills*70 else 550 }
         if(mode==RunMode.DRAGON_WARS)s.score=220+rng.nextInt(140)
+        if(s.boss && mode==RunMode.BOSS_RUSH){s.x=(player.x+360f).coerceIn(180f,worldSize-180f);s.y=(player.y+160f).coerceIn(180f,worldSize-180f);s.angle=atan2(player.y-s.y,player.x-s.x);s.desired=s.angle}
         s.seedBody()
         return s
     }
