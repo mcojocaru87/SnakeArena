@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 internal object ProfileBackup {
     data class Data(val active:Int,val profiles:List<Map<String,Any>>)
-    private val ints=mapOf("skin" to 0..15,"difficulty" to 0..2,"size" to 0..2,"count" to 0..2,"theme" to 0..4,"customColor" to 0..7,"customAccent" to 0..7,"customEyes" to 0..2,"customHat" to 0..2,"sensitivity" to 0..2,"xp" to 0..(Int.MAX_VALUE-250),"record" to 0..Int.MAX_VALUE,"games" to 0..Int.MAX_VALUE,"kills" to 0..Int.MAX_VALUE,"wins" to 0..Int.MAX_VALUE,"bestKills" to 0..Int.MAX_VALUE,"bestTime" to 0..Int.MAX_VALUE,"bestPlace" to 1..101,"podiums" to 0..Int.MAX_VALUE)
+    private val ints=mapOf("skin" to 0..15,"difficulty" to 0..2,"size" to 0..2,"count" to 0..2,"theme" to 0..10,"customColor" to 0..7,"customAccent" to 0..7,"customEyes" to 0..2,"customHat" to 0..2,"sensitivity" to 0..2,"xp" to 0..(Int.MAX_VALUE-250),"record" to 0..Int.MAX_VALUE,"games" to 0..Int.MAX_VALUE,"kills" to 0..Int.MAX_VALUE,"wins" to 0..Int.MAX_VALUE,"bestKills" to 0..Int.MAX_VALUE,"bestTime" to 0..Int.MAX_VALUE,"bestPlace" to 1..101,"podiums" to 0..Int.MAX_VALUE)+ProgressState.bounds.mapKeys { "evo_"+it.key }
     private val bools=setOf("royale","sound","haptics","quality","fps","romanian","practice","adaptive","specials","camera","music","battery","rightBoost")
     private fun clean(key:String,value:Any?):Any?=when {
         key=="name" && value is String -> value.take(14)

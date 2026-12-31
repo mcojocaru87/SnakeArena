@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 internal data class Point(val x: Float, val y: Float)
 internal enum class Power { FOOD, MAGNET, SHIELD, SPEED, DOUBLE, MEGA }
-internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD, val cache:Boolean=false)
+internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD, val cache:Boolean=false, val treasure:Boolean=false)
 internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float, var y: Float, var angle: Float, var score: Int) {
     var boss=false
     var desired = angle
@@ -65,8 +65,13 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         private set
     val nearWall: Boolean get() = min(min(player.x,player.y),min(worldSize-player.x,worldSize-player.y)) < 125f
     val aliveCount: Int get() = snakes.count { it.alive }
+    var bossKills=0
+        private set
+    var treasures=0
+        private set
     var collectedFood=0
         private set
+    private var evolvedStage=0
     val won: Boolean get() = !practice && royale && player.alive && aliveCount == 1
     val safeInset: Float get() = if (royale) ((elapsed-35f)*(worldSize/SIZE)*8.5f).coerceIn(0f,worldSize/2-140f) else 0f
     val zoneStartsIn: Int get() = if(royale) ceil((35f-elapsed).coerceAtLeast(0f)).toInt() else 0
@@ -113,7 +118,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         val s = Snake(id, names[(id - 1) % names.size] + if (id > names.size) " " + ((id - 1) / names.size + 1) else "",
             1 + id % 11, x, y, rng.nextFloat() * 6.283185f, if(assisted) rng.nextInt(12,85) else rng.nextInt(16,150))
-        if(specialsEnabled && difficulty>0 && id==participantCount-1) { s.boss=true;s.score=550 }
+        if(specialsEnabled && id==participantCount-1) { s.boss=true;s.score=550 }
         s.seedBody()
         return s
     }
@@ -121,7 +126,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         val margin=safeInset+30f
         val span=(worldSize-2*margin).coerceAtLeast(1f)
         val power=when(rng.nextInt(320)){0,1->Power.MAGNET;2->Power.SHIELD;3->Power.SPEED;4->Power.DOUBLE;5->Power.MEGA;else->Power.FOOD}
-        return Orb(margin+rng.nextFloat()*span,margin+rng.nextFloat()*span,rng.nextInt(12),power==Power.MAGNET,power=power)
+        return Orb(margin+rng.nextFloat()*span,margin+rng.nextFloat()*span,rng.nextInt(12),power==Power.MAGNET,power=power,treasure=power==Power.MEGA)
     }
     private fun distance2(x: Float, y: Float, a: Float, b: Float): Float { val dx = x - a; val dy = y - b; return dx * dx + dy * dy }
     private fun index(v: Float) = (v / CELL).toInt().coerceIn(0, gridSize - 1)
@@ -271,14 +276,14 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
                     }
                     o.eaten=true
                     when(o.power) {
-                        Power.FOOD -> { s.score+=if(s.doublePoints>0f) 4 else 2; if(s===player)collectedFood++ }
+                        Power.FOOD -> { s.score+=if(s.doublePoints>0f) 4 else 2; if(s===player){collectedFood++;val stage=Evolution.stage(collectedFood);if(stage>evolvedStage){evolvedStage=stage;if(stage>=5)s.magnet=max(s.magnet,8f);if(stage==7)s.shield=max(s.shield,5f);if(stage==8)s.mega=max(s.mega,6f)}} }
                         Power.MAGNET -> s.magnet=8f
                         Power.MEGA -> s.mega=6f
                         Power.SPEED -> s.speedPower=8f
                         Power.SHIELD -> s.shield=max(s.shield,5f)
                         Power.DOUBLE -> s.doublePoints=12f
                     }
-                    if(o.power!=Power.FOOD) { s.lastPower=o.power;s.pickups++ }
+                    if(o.power!=Power.FOOD) { s.lastPower=o.power;s.pickups++;if(s===player && o.treasure) treasures++ }
                 }
             }
         }
@@ -333,6 +338,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             s.alive = false
             if (s === player) lastDeathCause = if (killer != null) "Eliminated by "+killer.name else if(royale && safeInset > 0) "Outside the safe zone" else "Hit the arena border"
             if (killer != null) killer.kills++
+            if(s.boss && killer===player)bossKills++
             food.add(Orb(s.x, s.y, s.skin))
             for ((i, p) in s.body.withIndex()) if (i % 2 == 0) food.add(Orb(p.x, p.y, s.skin))
         }
