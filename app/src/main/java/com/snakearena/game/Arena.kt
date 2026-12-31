@@ -8,6 +8,8 @@ internal enum class Power { FOOD, MAGNET, SHIELD, SPEED, DOUBLE, MEGA }
 internal data class Orb(var x: Float, var y: Float, val color: Int, val magnet: Boolean = false, var eaten: Boolean = false, val power: Power = if(magnet) Power.MAGNET else Power.FOOD, val cache:Boolean=false, val treasure:Boolean=false)
 internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float, var y: Float, var angle: Float, var score: Int) {
     var boss=false
+    var bossPhase=0
+    var bossAge=0f
     var desired = angle
     var kills = 0
     var alive = true
@@ -32,7 +34,7 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
         for (i in 1..length) body.addLast(Point(x - cos(angle) * i * 7f, y - sin(angle) * i * 7f))
     }
 }
-internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false, val worldSize: Float = SIZE, val participantCount: Int = COUNT, friendly: Boolean = false, val practice: Boolean = false, adaptive:Boolean=false, specials:Boolean=false) {
+internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false, val worldSize: Float = SIZE, val participantCount: Int = COUNT, friendly: Boolean = false, val practice: Boolean = false, adaptive:Boolean=false, specials:Boolean=false, val theme:Int=0, val dragon:Int=-1) {
     companion object {
         const val SIZE = 4200f
         const val COUNT = 100
@@ -40,6 +42,15 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         const val GRID = 47
         const val STEP = 1f / 60f
         val names = listOf("Nova", "Viper", "Blaze", "Orbit", "Echo", "Frost", "Ninja", "Pixel", "Rex", "Shadow", "Luna", "Titan", "Ziggy", "Bolt", "Onyx", "Jade")
+    }
+    data class Hazard(val x:Float,val y:Float,val radius:Float)
+    val hazards:List<Hazard> = if(theme in 6..10 && !practice) List(6){i->val angle=i*PI.toFloat()/3;Hazard(worldSize*.5f+cos(angle)*worldSize*.29f,worldSize*.5f+sin(angle)*worldSize*.29f,worldSize*.025f)}else emptyList()
+    var abilityCooldown=0f
+        private set
+    fun activateAbility():Boolean {
+        if(!player.alive || won || collectedFood<2000 || abilityCooldown>0f)return false
+        when(dragon){0->player.speedPower=max(player.speedPower,8f);1->player.shield=max(player.shield,6f);2->player.speedPower=max(player.speedPower,12f);3->player.shield=max(player.shield,9f);4->player.doublePoints=max(player.doublePoints,14f);5->player.mega=max(player.mega,8f);else->player.magnet=max(player.magnet,10f)}
+        abilityCooldown=30f;return true
     }
     private class Segment(var owner: Snake, var x: Float, var y: Float)
     private val segmentPool = ArrayList<Segment>()
@@ -236,17 +247,20 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     fun step(dt: Float = STEP) {
         if (!player.alive || won) return
         elapsed += dt
+        abilityCooldown=(abilityCooldown-dt).coerceAtLeast(0f)
         if(practice) player.shield=Float.POSITIVE_INFINITY
         rebuild()
         for (s in snakes) if (s.alive) {
             s.shield = (s.shield - dt).coerceAtLeast(0f)
             if (s !== player) ai(s, dt)
+            if(s.boss){s.bossAge+=dt;val cycle=s.bossAge%14f;s.bossPhase=if(cycle<9f)0 else if(cycle<11f)1 else 2;if(s.bossPhase==2)s.boosting=s.score>12}
             val turn = if (s === player) 5.3f else 3.2f + difficulty * .6f
             s.angle += wrap(s.desired - s.angle).coerceIn(-turn * dt, turn * dt)
             val boost = s.boosting && s.score > 12
             val speed = (if (boost) { if((assisted || practice) && s===player) 245f else 300f } else if (s === player) { if(assisted || practice) 154f else 172f } else if(assisted) 138f-relief*24f else 148f + 11f * difficulty) * if(s.speedPower>0f) 1.30f else 1f
-            s.x += cos(s.angle) * speed * dt
-            s.y += sin(s.angle) * speed * dt
+            val terrain=if(hazards.any{distance2(s.x,s.y,it.x,it.y)<it.radius*it.radius}) .72f else 1f
+            s.x += cos(s.angle) * speed * terrain * dt
+            s.y += sin(s.angle) * speed * terrain * dt
             val first = s.body.firstOrNull()
             if (first == null || distance2(s.x, s.y, first.x, first.y) >= 49f) s.body.addFirst(Point(s.x, s.y))
             while (s.body.size > s.length) s.body.removeLast()

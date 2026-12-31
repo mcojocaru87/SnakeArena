@@ -33,6 +33,20 @@ internal class GameAudio {
             (wave*attack*decay*volume*Short.MAX_VALUE).toInt().toShort()
         }
     }
+    private fun arrangement(pitches:IntArray):ShortArray {
+        val beat=(rate*.48).toInt();val total=beat*pitches.size
+        val leadFreq=DoubleArray(pitches.size){440.0*2.0.pow((pitches[it]-69)/12.0)}
+        return ShortArray(total){i->
+            val step=i/beat;val t=(i%beat).toDouble()/rate;val f=leadFreq[step]
+            val env=min(1.0,t/.035)*min(1.0,(.48-t)/.10)
+            val bass=leadFreq[(step/4)*4]/4
+            val chord=f*1.5
+            val melody=(sin(2*PI*f*t)+.18*sin(2*PI*f*2*t))*.035*env
+            val pad=(sin(2*PI*bass*t)+.28*sin(2*PI*chord*t))*.028*env
+            val kick=if(step%4==0)sin(2*PI*(65*t+40*t*exp(-t*18)))*exp(-t*15)*.042 else 0.0
+            ((melody+pad+kick)*Short.MAX_VALUE).toInt().coerceIn(-32768,32767).toShort()
+        }
+    }
     fun effect(kind:Int) {
         try {
             activeCue?.let { it.pause();it.reloadStaticData() }
@@ -69,7 +83,7 @@ internal class GameAudio {
                     10->intArrayOf(60,64,67,72,76,72,67,64,62,65,69,74,77,74,69,65)
                     else->intArrayOf(60,67,72,67,57,64,69,64,65,72,77,72,67,74,79,74)
                 }
-                notes(tune,.48,.07)
+                arrangement(tune)
             }
             music=track(data)
             music?.setLoopPoints(0,data.size,-1)

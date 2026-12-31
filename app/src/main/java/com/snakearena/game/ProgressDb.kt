@@ -28,31 +28,33 @@ internal data class ProgressState(
     val arenas:Int=1,val dragons:Int=0,val activeDragon:Int=-1,val bestStage:Int=0,
     val food:Int=0,val bosses:Int=0,val matches:Int=0,
     val day:Int=0,val dailyFood:Int=0,val dailyKills:Int=0,val dailySeconds:Int=0,val dailyMask:Int=0,
-    val lastGift:Int=0,val streak:Int=0
+    val lastGift:Int=0,val streak:Int=0,val cosmetics:Int=0,val accessory:Int=0
 ) {
-    fun map():Map<String,Int> = linkedMapOf("coins" to coins,"gems" to gems,"trophies" to trophies,"eggs" to eggs,"arenas" to arenas,"dragons" to dragons,"activeDragon" to activeDragon,"bestStage" to bestStage,"food" to food,"bosses" to bosses,"matches" to matches,"day" to day,"dailyFood" to dailyFood,"dailyKills" to dailyKills,"dailySeconds" to dailySeconds,"dailyMask" to dailyMask,"lastGift" to lastGift,"streak" to streak)
+    fun map():Map<String,Int> = linkedMapOf("coins" to coins,"gems" to gems,"trophies" to trophies,"eggs" to eggs,"arenas" to arenas,"dragons" to dragons,"activeDragon" to activeDragon,"bestStage" to bestStage,"food" to food,"bosses" to bosses,"matches" to matches,"day" to day,"dailyFood" to dailyFood,"dailyKills" to dailyKills,"dailySeconds" to dailySeconds,"dailyMask" to dailyMask,"lastGift" to lastGift,"streak" to streak,"cosmetics" to cosmetics,"accessory" to accessory)
     companion object {
         val bounds = ProgressState().map().keys.associateWith { key -> when(key) {
-            "arenas" -> 1..2047; "dragons" -> 0..63; "activeDragon" -> -1..5; "bestStage" -> 0..8; "dailyMask" -> 0..7
+            "arenas" -> 1..2047; "dragons" -> 0..63; "activeDragon" -> -1..5; "bestStage" -> 0..8; "dailyMask" -> 0..7; "cosmetics" -> 0..14; "accessory" -> 0..3
             else -> 0..Int.MAX_VALUE
         } }
         fun from(m:Map<String,Int>):ProgressState {
             val d=ProgressState().map()
             fun n(k:String)=(m[k]?:d.getValue(k)).coerceIn(bounds.getValue(k))
             val dragons=n("dragons");val selected=n("activeDragon")
-            return ProgressState(n("coins"),n("gems"),n("trophies"),n("eggs"),n("arenas") or 1,dragons,if(selected>=0 && dragons and (1 shl selected)!=0) selected else -1,n("bestStage"),n("food"),n("bosses"),n("matches"),n("day"),n("dailyFood"),n("dailyKills"),n("dailySeconds"),n("dailyMask"),n("lastGift"),n("streak"))
+            return ProgressState(n("coins"),n("gems"),n("trophies"),n("eggs"),n("arenas") or 1,dragons,if(selected>=0 && dragons and (1 shl selected)!=0) selected else -1,n("bestStage"),n("food"),n("bosses"),n("matches"),n("day"),n("dailyFood"),n("dailyKills"),n("dailySeconds"),n("dailyMask"),n("lastGift"),n("streak"),n("cosmetics") and 14,n("accessory").let{if(it==0 || n("cosmetics") and (1 shl it)!=0)it else 0})
         }
     }
 }
 
-internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolution.db",null,1) {
+internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolution.db",null,2) {
     override fun onCreate(db:SQLiteDatabase) {
         val columns=ProgressState().map().map { (k,v)->"$k INTEGER NOT NULL DEFAULT $v" }.joinToString(",")
         db.execSQL("CREATE TABLE progress(profile INTEGER PRIMARY KEY CHECK(profile BETWEEN 0 AND 2), $columns)")
         db.execSQL("CREATE TABLE matches(id TEXT PRIMARY KEY, profile INTEGER NOT NULL, arena INTEGER NOT NULL, food INTEGER NOT NULL, kills INTEGER NOT NULL, seconds INTEGER NOT NULL, score INTEGER NOT NULL, won INTEGER NOT NULL, coins INTEGER NOT NULL, stage INTEGER NOT NULL, played INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE ledger(id INTEGER PRIMARY KEY AUTOINCREMENT, profile INTEGER NOT NULL, reason TEXT NOT NULL, coins INTEGER NOT NULL, gems INTEGER NOT NULL, created INTEGER NOT NULL)")
     }
-    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) { error("No migration defined") }
+    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {
+        if(oldVersion==1 && newVersion==2){db.execSQL("ALTER TABLE progress ADD COLUMN cosmetics INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE progress ADD COLUMN accessory INTEGER NOT NULL DEFAULT 0")}else error("No migration defined")
+    }
     private fun today()=LocalDate.now().toEpochDay().toInt().coerceAtLeast(1)
     private fun add(a:Int,b:Int)=(a.toLong()+b).coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
     private fun read(db:SQLiteDatabase,p:Int):ProgressState? =
@@ -132,6 +134,19 @@ internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolu
         val s=read(db,p)?:ProgressState()
         val next=if(s.gems>=15 && s.dragons!=63){ledger(db,p,"dragon egg",0,-15);s.copy(gems=s.gems-15,eggs=add(s.eggs,1))}else s
         write(db,p,next);next
+    }
+    fun equip(p:Int,i:Int):ProgressState=tx { db ->
+        val s=read(db,p)?:ProgressState();val next=if(i in 0..3 && (i==0 || s.cosmetics and (1 shl i)!=0))s.copy(accessory=i)else s;write(db,p,next);next
+    }
+    fun cosmetic(p:Int,i:Int):ProgressState=tx { db ->
+        val s=read(db,p)?:ProgressState();val next=when {
+            i !in 1..3->s
+            s.cosmetics and (1 shl i)!=0->s.copy(accessory=i)
+            i==1 && s.coins>=500->{ledger(db,p,"halo",-500,0);s.copy(coins=s.coins-500,cosmetics=s.cosmetics or (1 shl i),accessory=i)}
+            i==2 && s.gems>=20->{ledger(db,p,"crown",0,-20);s.copy(gems=s.gems-20,cosmetics=s.cosmetics or (1 shl i),accessory=i)}
+            i==3 && s.trophies>=10->s.copy(trophies=s.trophies-10,cosmetics=s.cosmetics or (1 shl i),accessory=i)
+            else->s
+        };write(db,p,next);next
     }
     fun restore(profiles:List<Map<String,Any>>) = tx { db ->
         for(i in 0..2) {
