@@ -324,6 +324,8 @@ private class GameView(private val host: Activity) : View(host) {
         canvas.drawColor(if(game!=null) themeBg[themeIndex] else dark)
         canvas.save(); canvas.scale(s,s)
         val a = game
+        val page=if(a!=null)-2 else if(premiumPage!=0)premiumPage else when{polishOpen->20;designerOpen->21;extrasOpen->22;achievementsOpen->23;statsOpen->24;customOpen->25;skinsOpen->26;showHelp->27;else->0}
+        if(page!=shownPage){shownPage=page;pageChangedAt=System.nanoTime()}
         if (a == null) { if(premiumPage==0)drawMenu(canvas) else canvas.drawColor(dark); if(premiumPage!=0) drawPremiumPage(canvas) else if(polishOpen) drawPolish(canvas) else if(designerOpen) drawDesigner(canvas) else if(extrasOpen) drawExtras(canvas) else if(achievementsOpen) drawAchievements(canvas) else if(statsOpen) drawStats(canvas) else if(customOpen) drawCustom(canvas) else if(skinsOpen) drawSkins(canvas) else if(showHelp) drawHelp(canvas); if(!batterySaver && hasWindowFocus() && premiumPage==0 && !polishOpen && !designerOpen && !extrasOpen && !achievementsOpen && !statsOpen && !customOpen && !skinsOpen && !showHelp) postInvalidateDelayed(50L) } else {
             if (!paused && !a.finished) {
                 val now = System.nanoTime()
@@ -350,14 +352,14 @@ private class GameView(private val host: Activity) : View(host) {
                 if(a.player.swallowAt>lastSwallowSound && a.elapsed-lastSwallowSound>.30f){lastSwallowSound=a.player.swallowAt;if(sound)audio.effect(9)}
                 lastFood=a.collectedFood
                 val stage=a.evolutionStage
-                if(stage>lastStage){lastStage=stage;evolutionFxUntil=a.elapsed+1.7f;flashUntil=a.elapsed+2f;flashMessage=NextLevel.stageName(stage,lineage,romanian)+"!";if(quality)burst(a.player,65);cue(7)}
+                if(stage>lastStage){lastStage=stage;evolutionFxUntil=a.elapsed+1.7f;flashUntil=a.elapsed+2f;flashMessage=NextLevel.stageName(stage,lineage,romanian)+"!";if(renderTier>0)burst(a.player,if(renderTier==2)65 else 28);cue(7)}
                 if(a.eventCount>lastEventCount){lastEventCount=a.eventCount;flashMessage=LegendaryRules.eventName(a.eventKind,romanian)+"!";flashUntil=a.elapsed+2f;cue(8)}
                 if(a.invasionCount>lastInvasionCount){lastInvasionCount=a.invasionCount;flashMessage=tr("INVAZIE LEGENDARĂ!","LEGENDARY INVASION!");flashUntil=a.elapsed+2.5f;cue(8)}
                 if(a.portalCount!=lastPortalCount){lastPortalCount=a.portalCount;camX=a.player.x;camY=a.player.y}
                 val boosting=a.player.boosting && a.player.score>12
                 if(boosting && !lastBoostSound && sound)audio.effect(5)
                 lastBoostSound=boosting
-                if(quality && a.player.score > lastScore) burst(a.player, min(5,a.player.score-lastScore))
+                if(renderTier==2 && a.player.score > lastScore) burst(a.player, min(5,a.player.score-lastScore))
                 lastScore=a.player.score
                 if(a.player.kills>previousKills || a.player.pickups>previousPickups) {
                     flashUntil=a.elapsed+1.15f
@@ -380,6 +382,7 @@ private class GameView(private val host: Activity) : View(host) {
             drawArena(canvas,a)
             if (paused || a.finished) {drawOverlay(canvas,a);if(!paused && !batterySaver && resultFxStart>0L && System.nanoTime()-resultFxStart<1_500_000_000L)postInvalidateDelayed(33L)}
         }
+        if(a==null && !batterySaver && hasWindowFocus()){val q=((System.nanoTime()-pageChangedAt)/.22e9).toFloat().coerceIn(0f,1f);if(q<1f){box(canvas,0f,0f,w,h,(((1-q)*(1-q)*150).toInt() shl 24) or 0x00080E1D,0f);postInvalidateOnAnimation()}}
         canvas.restore()
     }
     private fun menuBase() = (h - 550f) / 2f
@@ -1192,7 +1195,7 @@ private class GameView(private val host: Activity) : View(host) {
         val fraction=if(lastStage==8)1f else ((a.evolutionFood-Evolution.thresholds[lastStage]).toFloat()/(Evolution.thresholds[lastStage+1]-Evolution.thresholds[lastStage])).coerceIn(0f,1f)
         box(c,w/2-85,h-52,w/2+85,h-47,0xAA24314A.toInt(),3f);box(c,w/2-85,h-52,w/2-85+170*fraction,h-47,skins[0],3f)
         text(c,NextLevel.stageName(lastStage,lineage,romanian)+" • "+a.evolutionFood+(if(lastStage<8) "/"+Evolution.thresholds[lastStage+1] else ""),w/2,h-34,11f,skins[0],true,translate=false)
-        if(fpsDisplay)text(c,fps.toInt().toString()+" FPS • "+arrayOf("LOW","AUTO","HD")[renderTier],10f,28f,10f,skins[2])
+        if(fpsDisplay)text(c,fps.toInt().toString()+" FPS • "+when(renderTier){2->"HD";1->"AUTO";else->"LOW"},10f,28f,10f,skins[2])
         if(a.assisted) {
             text(c,"CHANCES "+a.rescuesLeft+"/3",w/2,126f,11f,skins[6],true)
             if(a.relief>0f)text(c,"ASSIST ACTIVE",w/2,140f,9f,skins[6],true)
