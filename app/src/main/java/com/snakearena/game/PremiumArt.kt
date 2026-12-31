@@ -75,6 +75,8 @@ internal class PremiumArt {
         }
         paint.style=Paint.Style.FILL;paint.color=Color.WHITE;dst.set(-r*2.7f,-r*2.7f,r*2.7f,r*2.7f)
         c.drawBitmap(b,null,dst,paint)
+        if(stage>=5){val blink=(time+color.and(15)*.13f)%5.2f;if(blink in 4.95f..5.10f){for(d in -1..1 step 2){oval(c,r*.12f,d*r*.55f-r*.13f,r*.71f,d*r*.55f+r*.13f,shade(color,-.27f))}}}
+        if(stage>=7){for(d in -1..1 step 2){val k=d.toFloat();poly(c,shade(color,-.4f),-r*.3f,k*r*.65f,-r*1.25f,k*r*1.32f,-r*.80f,k*r*.48f);poly(c,0xFFF9E6B1.toInt(),-r*.35f,k*r*.64f,-r*1.2f,k*r*1.30f,-r*.65f,k*r*.54f)};if(stage==8){paint.style=Paint.Style.STROKE;paint.color=0x88F3D8FF.toInt();paint.strokeWidth=r*.11f;c.drawArc(-r*1.28f,-r*1.28f,r*1.28f,r*1.28f,time*36f,180f,false,paint)}}
         if(bite>0f)mouthLocal(c,r,color,bite)
         c.restore()
     }

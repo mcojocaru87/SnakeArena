@@ -28,24 +28,27 @@ internal data class ProgressState(
     val arenas:Int=1,val dragons:Int=0,val activeDragon:Int=-1,val bestStage:Int=0,
     val food:Int=0,val bosses:Int=0,val matches:Int=0,
     val day:Int=0,val dailyFood:Int=0,val dailyKills:Int=0,val dailySeconds:Int=0,val dailyMask:Int=0,
-    val lastGift:Int=0,val streak:Int=0,val cosmetics:Int=0,val accessory:Int=0,val chapter:Int=0,val challengeWins:Int=0
+    val lastGift:Int=0,val streak:Int=0,val cosmetics:Int=0,val accessory:Int=0,val chapter:Int=0,val challengeWins:Int=0,
+    val habitat:Int=1,val expeditionStart:Int=0,val expeditionDragon:Int=-1,val rival:Int=-1,val skill:Int=0,val skills:Int=1,
+    val week:Int=0,val weeklyFood:Int=0,val weeklyWins:Int=0,val weeklyMask:Int=0,val season:Int=0,val seasonPoints:Int=0,val seasonMask:Int=0,
+    val mastery:List<Int> = List(9){0}
 ) {
-    fun map():Map<String,Int> = linkedMapOf("coins" to coins,"gems" to gems,"trophies" to trophies,"eggs" to eggs,"arenas" to arenas,"dragons" to dragons,"activeDragon" to activeDragon,"bestStage" to bestStage,"food" to food,"bosses" to bosses,"matches" to matches,"day" to day,"dailyFood" to dailyFood,"dailyKills" to dailyKills,"dailySeconds" to dailySeconds,"dailyMask" to dailyMask,"lastGift" to lastGift,"streak" to streak,"cosmetics" to cosmetics,"accessory" to accessory,"chapter" to chapter,"challengeWins" to challengeWins)
+    fun map():Map<String,Int> = linkedMapOf("coins" to coins,"gems" to gems,"trophies" to trophies,"eggs" to eggs,"arenas" to arenas,"dragons" to dragons,"activeDragon" to activeDragon,"bestStage" to bestStage,"food" to food,"bosses" to bosses,"matches" to matches,"day" to day,"dailyFood" to dailyFood,"dailyKills" to dailyKills,"dailySeconds" to dailySeconds,"dailyMask" to dailyMask,"lastGift" to lastGift,"streak" to streak,"cosmetics" to cosmetics,"accessory" to accessory,"chapter" to chapter,"challengeWins" to challengeWins,"habitat" to habitat,"expeditionStart" to expeditionStart,"expeditionDragon" to expeditionDragon,"rival" to rival,"skill" to skill,"skills" to skills,"week" to week,"weeklyFood" to weeklyFood,"weeklyWins" to weeklyWins,"weeklyMask" to weeklyMask,"season" to season,"seasonPoints" to seasonPoints,"seasonMask" to seasonMask)+mastery.mapIndexed{i,x->"mastery$i" to x}.toMap()
     companion object {
         val bounds = ProgressState().map().keys.associateWith { key -> when(key) {
-            "arenas" -> 1..2047; "dragons" -> 0..63; "activeDragon" -> -1..5; "bestStage" -> 0..8; "dailyMask" -> 0..7; "cosmetics" -> 0..14; "accessory" -> 0..3; "chapter" -> 0..NextLevel.chapters
+            "arenas" -> 1..2047; "dragons" -> 0..63; "activeDragon" -> -1..5; "bestStage" -> 0..8; "dailyMask" -> 0..7; "cosmetics" -> 0..14; "accessory" -> 0..3; "chapter" -> 0..NextLevel.chapters; "habitat" -> 1..5; "expeditionDragon" -> -1..5; "rival" -> -1..99; "skill" -> 0..3; "skills" -> 1..15; "weeklyMask" -> 0..3; "seasonMask" -> 0..7
             else -> 0..Int.MAX_VALUE
         } }
         fun from(m:Map<String,Int>):ProgressState {
             val d=ProgressState().map()
             fun n(k:String)=(m[k]?:d.getValue(k)).coerceIn(bounds.getValue(k))
             val dragons=n("dragons");val selected=n("activeDragon")
-            return ProgressState(n("coins"),n("gems"),n("trophies"),n("eggs"),n("arenas") or 1,dragons,if(selected>=0 && dragons and (1 shl selected)!=0) selected else -1,n("bestStage"),n("food"),n("bosses"),n("matches"),n("day"),n("dailyFood"),n("dailyKills"),n("dailySeconds"),n("dailyMask"),n("lastGift"),n("streak"),n("cosmetics") and 14,n("accessory").let{if(it==0 || n("cosmetics") and (1 shl it)!=0)it else 0},n("chapter"),n("challengeWins"))
+            return ProgressState(n("coins"),n("gems"),n("trophies"),n("eggs"),n("arenas") or 1,dragons,if(selected>=0 && dragons and (1 shl selected)!=0) selected else -1,n("bestStage"),n("food"),n("bosses"),n("matches"),n("day"),n("dailyFood"),n("dailyKills"),n("dailySeconds"),n("dailyMask"),n("lastGift"),n("streak"),n("cosmetics") and 14,n("accessory").let{if(it==0 || n("cosmetics") and (1 shl it)!=0)it else 0},n("chapter"),n("challengeWins"),n("habitat"),n("expeditionStart"),n("expeditionDragon").let{if(it>=0 && dragons and (1 shl it)!=0)it else -1},n("rival"),n("skill").let{if(n("skills") and (1 shl it)!=0)it else 0},n("skills") or 1,n("week"),n("weeklyFood"),n("weeklyWins"),n("weeklyMask"),n("season"),n("seasonPoints"),n("seasonMask"),List(9){n("mastery$it")})
         }
     }
 }
 
-internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolution.db",null,3) {
+internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolution.db",null,4) {
     override fun onCreate(db:SQLiteDatabase) {
         val columns=ProgressState().map().map { (k,v)->"$k INTEGER NOT NULL DEFAULT $v" }.joinToString(",")
         db.execSQL("CREATE TABLE progress(profile INTEGER PRIMARY KEY CHECK(profile BETWEEN 0 AND 2), $columns)")
@@ -55,7 +58,11 @@ internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolu
     override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {
         if(oldVersion<2){db.execSQL("ALTER TABLE progress ADD COLUMN cosmetics INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE progress ADD COLUMN accessory INTEGER NOT NULL DEFAULT 0")}
         if(oldVersion<3){db.execSQL("ALTER TABLE progress ADD COLUMN chapter INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE progress ADD COLUMN challengeWins INTEGER NOT NULL DEFAULT 0");db.execSQL("ALTER TABLE matches ADD COLUMN mode INTEGER NOT NULL DEFAULT 0")}
-        require(oldVersion in 1..2 && newVersion==3)
+        if(oldVersion<4){
+            val keys=listOf("habitat","expeditionStart","expeditionDragon","rival","skill","skills","week","weeklyFood","weeklyWins","weeklyMask","season","seasonPoints","seasonMask")+(0..8).map{"mastery$it"}
+            for(k in keys)db.execSQL("ALTER TABLE progress ADD COLUMN $k INTEGER NOT NULL DEFAULT "+ProgressState().map().getValue(k))
+        }
+        require(oldVersion in 1..3 && newVersion==4)
     }
     private fun today()=LocalDate.now().toEpochDay().toInt().coerceAtLeast(1)
     private fun add(a:Int,b:Int)=(a.toLong()+b).coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
@@ -72,7 +79,11 @@ internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolu
     }
     private fun rolled(s:ProgressState):ProgressState {
         val day=today()
-        return if(day>s.day) s.copy(day=day,dailyFood=0,dailyKills=0,dailySeconds=0,dailyMask=0) else s
+        var next=if(day>s.day) s.copy(day=day,dailyFood=0,dailyKills=0,dailySeconds=0,dailyMask=0) else s
+        val week=LegendaryRules.week(day);val season=LegendaryRules.season(day)
+        if(week>next.week)next=next.copy(week=week,weeklyFood=0,weeklyWins=0,weeklyMask=0)
+        if(season>next.season)next=next.copy(season=season,seasonPoints=0,seasonMask=0)
+        return next
     }
     private fun <T> tx(block:(SQLiteDatabase)->T):T {
         val db=writableDatabase;db.beginTransaction()
@@ -82,7 +93,7 @@ internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolu
         val s=rolled(read(db,p)?:ProgressState(coins=(legacyXp/2).coerceIn(0,10000),arenas=1 or (1 shl legacyArena.coerceIn(0,4))))
         write(db,p,s);s
     }
-    fun finish(p:Int,id:String,arena:Int,food:Int,kills:Int,seconds:Int,score:Int,won:Boolean,bosses:Int,treasures:Int,mode:RunMode=RunMode.ENDLESS,chapter:Int=0):Pair<ProgressState,Int> = tx { db ->
+    fun finish(p:Int,id:String,arena:Int,food:Int,kills:Int,seconds:Int,score:Int,won:Boolean,bosses:Int,treasures:Int,mode:RunMode=RunMode.ENDLESS,chapter:Int=0,rival:Int=-1,lineage:Lineage=Lineage.DRAGON):Pair<ProgressState,Int> = tx { db ->
         val old=rolled(read(db,p)?:ProgressState())
         val exists=db.rawQuery("SELECT 1 FROM matches WHERE id=?",arrayOf(id)).use{it.moveToFirst()}
         if(exists) return@tx old to 0
@@ -91,10 +102,12 @@ internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolu
         val reward=Evolution.reward(food,kills,seconds,won,bosses,treasures,stage,old.bestStage)+(if(clear)100+chapter*25 else 0)
         val newStage=(stage-old.bestStage).coerceAtLeast(0)
         val gems=newStage*3+(if(won) 5 else 0)+bosses*2
+        val masterIndex=if(lineage==Lineage.DRAGON && old.activeDragon>=0)old.activeDragon else 6+lineage.ordinal
+        val masters=old.mastery.toMutableList();masters[masterIndex]=add(masters[masterIndex],(food/4+kills*12+seconds/15).coerceIn(0,2000))
         val s=old.copy(coins=add(old.coins,reward),gems=add(old.gems,gems),trophies=add(old.trophies,if(won) 10 else 0),
             eggs=add(old.eggs,(if(stage>=5 && old.bestStage<5) 1 else 0)+bosses+food/1000),
             bestStage=maxOf(old.bestStage,stage),food=add(old.food,food),bosses=add(old.bosses,bosses),matches=add(old.matches,1),
-            dailyFood=add(old.dailyFood,food),dailyKills=add(old.dailyKills,kills),dailySeconds=add(old.dailySeconds,seconds),chapter=if(clear)old.chapter+1 else old.chapter,challengeWins=add(old.challengeWins,if(won && mode.ordinal>=3)1 else 0))
+            dailyFood=add(old.dailyFood,food),dailyKills=add(old.dailyKills,kills),dailySeconds=add(old.dailySeconds,seconds),chapter=if(clear)old.chapter+1 else old.chapter,challengeWins=add(old.challengeWins,if(won && mode.ordinal>=3)1 else 0),rival=if(rival in 1..99)rival else old.rival,mastery=masters,weeklyFood=add(old.weeklyFood,food),weeklyWins=add(old.weeklyWins,if(won)1 else 0),seasonPoints=add(old.seasonPoints,(food/10+kills*5+if(won)50 else 0).coerceIn(0,10000)))
         db.insertOrThrow("matches",null,ContentValues().apply { put("id",id);put("profile",p);put("arena",arena);put("food",food);put("kills",kills);put("seconds",seconds);put("score",score);put("won",if(won)1 else 0);put("coins",reward);put("stage",stage);put("played",System.currentTimeMillis());put("mode",mode.ordinal) })
         write(db,p,s);ledger(db,p,"match",reward,gems);s to reward
     }
@@ -150,6 +163,37 @@ internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolu
             i==3 && s.trophies>=10->s.copy(trophies=s.trophies-10,cosmetics=s.cosmetics or (1 shl i),accessory=i)
             else->s
         };write(db,p,next);next
+    }
+    private fun minute()=(System.currentTimeMillis()/60000L).coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
+    fun sanctuary(p:Int,action:Int):ProgressState=tx { db ->
+        val s=rolled(read(db,p)?:ProgressState())
+        val dragon=s.activeDragon
+        val now=minute()
+        val next=when(action){
+            0->if(dragon>=0 && s.coins>=100){val m=s.mastery.toMutableList();m[dragon]=add(m[dragon],100);ledger(db,p,"feed",-100,0);s.copy(coins=s.coins-100,mastery=m)}else s
+            1->if(s.habitat<5 && s.coins>=s.habitat*250 && s.dragons!=0){val cost=s.habitat*250;ledger(db,p,"habitat",-cost,0);s.copy(coins=s.coins-cost,habitat=s.habitat+1)}else s
+            2->if(s.expeditionDragon<0 && dragon>=0)s.copy(expeditionStart=now,expeditionDragon=dragon)else s
+            3->if(s.expeditionDragon in 0..5 && now.toLong()-s.expeditionStart>=60){val reward=100+s.habitat*50;val m=s.mastery.toMutableList();m[s.expeditionDragon]=add(m[s.expeditionDragon],75);ledger(db,p,"expedition",reward,1);s.copy(coins=add(s.coins,reward),gems=add(s.gems,1),mastery=m,expeditionDragon=-1,expeditionStart=0)}else s
+            else->s
+        };write(db,p,next);next
+    }
+    fun skill(p:Int,i:Int):ProgressState=tx { db ->
+        val s=read(db,p)?:ProgressState()
+        val next=when{
+            i !in 0..3->s
+            s.skills and (1 shl i)!=0->s.copy(skill=i)
+            s.gems>=10 && s.bestStage>=3->{ledger(db,p,"skill:$i",0,-10);s.copy(gems=s.gems-10,skills=s.skills or (1 shl i),skill=i)}
+            else->s
+        };write(db,p,next);next
+    }
+    fun longReward(p:Int,i:Int,seasonal:Boolean):ProgressState=tx { db ->
+        val s=rolled(read(db,p)?:ProgressState())
+        val next=if(seasonal && i in 0..2 && s.seasonPoints>=intArrayOf(100,300,700)[i] && s.seasonMask and (1 shl i)==0){
+            val reward=(i+1)*200;ledger(db,p,"season:$i",reward,3+i);s.copy(coins=add(s.coins,reward),gems=add(s.gems,3+i),seasonMask=s.seasonMask or (1 shl i))
+        }else if(!seasonal && i in 0..1 && (if(i==0)s.weeklyFood>=2500 else s.weeklyWins>=3) && s.weeklyMask and (1 shl i)==0){
+            ledger(db,p,"weekly:$i",350,4);s.copy(coins=add(s.coins,350),gems=add(s.gems,4),weeklyMask=s.weeklyMask or (1 shl i))
+        }else s
+        write(db,p,next);next
     }
     fun restore(profiles:List<Map<String,Any>>) = tx { db ->
         for(i in 0..2) {
