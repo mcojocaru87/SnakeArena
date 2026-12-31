@@ -118,7 +118,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         val s = Snake(id, names[(id - 1) % names.size] + if (id > names.size) " " + ((id - 1) / names.size + 1) else "",
             1 + id % 11, x, y, rng.nextFloat() * 6.283185f, if(assisted) rng.nextInt(12,85) else rng.nextInt(16,150))
-        if(specialsEnabled && id==participantCount-1) { s.boss=true;s.score=550 }
+        if(specialsEnabled && difficulty>0 && id==participantCount-1) { s.boss=true;s.score=550 }
         s.seedBody()
         return s
     }
