@@ -24,6 +24,7 @@ class DominationTest {
         val a=Arena(1,"test",0,participantCount=5,domination=true)
         assertTrue(a.team(a.player,a.snakes[3]));assertFalse(a.team(a.player,a.snakes[1]));assertEquals(4,a.territories.size)
     }
+    @Test fun classicEndlessKeepsOldCollisionRules(){val a=Arena(1,"test",0,participantCount=5,domination=true,clansEnabled=false);assertFalse(a.clanRun);assertTrue(a.territories.isEmpty());assertFalse(a.team(a.player,a.snakes[3]))}
     @Test fun nightAndAiEvolution(){
         assertFalse(Domination.night(59f));assertTrue(Domination.night(60f));assertFalse(Domination.night(120f))
         assertEquals(8,Domination.aiStage(1800))

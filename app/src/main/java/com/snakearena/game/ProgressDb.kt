@@ -36,7 +36,7 @@ internal data class ProgressState(
     fun map():Map<String,Int> = linkedMapOf("coins" to coins,"gems" to gems,"trophies" to trophies,"eggs" to eggs,"arenas" to arenas,"dragons" to dragons,"activeDragon" to activeDragon,"bestStage" to bestStage,"food" to food,"bosses" to bosses,"matches" to matches,"day" to day,"dailyFood" to dailyFood,"dailyKills" to dailyKills,"dailySeconds" to dailySeconds,"dailyMask" to dailyMask,"lastGift" to lastGift,"streak" to streak,"cosmetics" to cosmetics,"accessory" to accessory,"chapter" to chapter,"challengeWins" to challengeWins,"habitat" to habitat,"expeditionStart" to expeditionStart,"expeditionDragon" to expeditionDragon,"rival" to rival,"skill" to skill,"skills" to skills,"week" to week,"weeklyFood" to weeklyFood,"weeklyWins" to weeklyWins,"weeklyMask" to weeklyMask,"season" to season,"seasonPoints" to seasonPoints,"seasonMask" to seasonMask,"hybrids" to hybrids,"hybrid" to hybrid,"companion" to companion,"connected" to connected,"territories" to territories,"raids" to raids,"crystals" to crystals,"rivalStrength" to rivalStrength)+mastery.mapIndexed{i,x->"mastery$i" to x}.toMap()
     companion object {
         val bounds = ProgressState().map().keys.associateWith { key -> when(key) {
-            "arenas" -> 1..2047; "dragons" -> 0..63; "activeDragon" -> -1..5; "bestStage" -> 0..8; "dailyMask" -> 0..7; "cosmetics" -> 0..14; "accessory" -> 0..3; "chapter" -> 0..NextLevel.chapters; "habitat" -> 1..5; "expeditionDragon" -> -1..5; "rival" -> -1..99; "skill" -> 0..3; "skills" -> 1..15; "weeklyMask" -> 0..3; "seasonMask" -> 0..7; "hybrids" -> 0..63; "hybrid","companion" -> -1..5; "connected" -> 0..1; "rivalStrength" -> 0..200
+            "arenas" -> 1..2047; "dragons" -> 0..63; "activeDragon" -> -1..5; "bestStage" -> 0..8; "dailyMask" -> 0..7; "cosmetics" -> 0..14; "accessory" -> 0..3; "chapter" -> 0..NextLevel.chapters; "habitat" -> 1..5; "expeditionDragon" -> -1..5; "rival" -> -1..99; "skill" -> 0..3; "skills" -> 1..15; "weeklyMask" -> 0..3; "seasonMask" -> 0..7; "hybrids" -> 0..63; "hybrid","companion" -> -1..5; "connected" -> 0..2; "rivalStrength" -> 0..200
             else -> 0..Int.MAX_VALUE
         } }
         fun from(m:Map<String,Int>):ProgressState {
@@ -207,7 +207,7 @@ internal class ProgressDb(context:Context):SQLiteOpenHelper(context,"snake_evolu
                 s.eggs>=1 && s.gems>=20 && Domination.breedEligible(i,s.dragons,s.mastery)->{ledger(db,p,"breed:$i",0,-20);s.copy(eggs=s.eggs-1,gems=s.gems-20,hybrids=s.hybrids or (1 shl i),hybrid=i)}
                 else->s
             }
-            2->s.copy(connected=1-s.connected)
+            2->s.copy(connected=(s.connected+1)%3)
             else->s
         }
         write(db,p,next);next
