@@ -10,6 +10,7 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
     var boss=false
     var bossPhase=0
     var bossAge=0f
+    var bossAim=0f
     var desired = angle
     var kills = 0
     var alive = true
@@ -34,7 +35,7 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
         for (i in 1..length) body.addLast(Point(x - cos(angle) * i * 7f, y - sin(angle) * i * 7f))
     }
 }
-internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false, val worldSize: Float = SIZE, val participantCount: Int = COUNT, friendly: Boolean = false, val practice: Boolean = false, adaptive:Boolean=false, specials:Boolean=false, val theme:Int=0, val dragon:Int=-1) {
+internal class Arena(val difficulty: Int, playerName: String, skin: Int, private val rng: Random = Random.Default, val royale: Boolean = false, val worldSize: Float = SIZE, val participantCount: Int = COUNT, friendly: Boolean = false, val practice: Boolean = false, adaptive:Boolean=false, specials:Boolean=false, val theme:Int=0, val dragon:Int=-1, val mode:RunMode=RunMode.legacy(royale,practice), val lineage:Lineage=Lineage.DRAGON, val chapter:Int=0) {
     companion object {
         const val SIZE = 4200f
         const val COUNT = 100
@@ -44,11 +45,19 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         val names = listOf("Nova", "Viper", "Blaze", "Orbit", "Echo", "Frost", "Ninja", "Pixel", "Rex", "Shadow", "Luna", "Titan", "Ziggy", "Bolt", "Onyx", "Jade")
     }
     data class Hazard(val x:Float,val y:Float,val radius:Float)
-    val hazards:List<Hazard> = if(theme in 6..10 && !practice) List(6){i->val angle=i*PI.toFloat()/3;Hazard(worldSize*.5f+cos(angle)*worldSize*.29f,worldSize*.5f+sin(angle)*worldSize*.29f,worldSize*.025f)}else emptyList()
+    val hazards:List<Hazard> = if(theme in 1..10 && !practice) List(6){i->val angle=i*PI.toFloat()/3;Hazard(worldSize*.5f+cos(angle)*worldSize*.29f,worldSize*.5f+sin(angle)*worldSize*.29f,worldSize*.025f)}else emptyList()
+    val evolutionFood:Int get()=collectedFood+if(mode==RunMode.DRAGON_WARS)2000 else 0
+    val evolutionStage:Int get()=Evolution.stage(evolutionFood)
+    val wave:Int get()=if(mode==RunMode.SURVIVAL)(1+elapsed.toInt()/30).coerceAtMost(6) else 1
+    var eventCount=0
+        private set
+    private var nextEvent=18f
     var abilityCooldown=0f
         private set
     fun activateAbility():Boolean {
-        if(!player.alive || won || collectedFood<2000 || abilityCooldown>0f)return false
+        if(finished || evolutionStage<5 || abilityCooldown>0f)return false
+        if(lineage==Lineage.HYDRA){player.shield=max(player.shield,6f);player.magnet=max(player.magnet,10f);abilityCooldown=32f;return true}
+        if(lineage==Lineage.WYVERN){player.speedPower=max(player.speedPower,10f);player.mega=max(player.mega,3f);abilityCooldown=24f;return true}
         when(dragon){0->player.speedPower=max(player.speedPower,8f);1->player.shield=max(player.shield,6f);2->player.speedPower=max(player.speedPower,12f);3->player.shield=max(player.shield,9f);4->player.doublePoints=max(player.doublePoints,14f);5->player.mega=max(player.mega,8f);else->player.magnet=max(player.magnet,10f)}
         abilityCooldown=30f;return true
     }
@@ -83,7 +92,27 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
     var collectedFood=0
         private set
     private var evolvedStage=0
-    val won: Boolean get() = !practice && royale && player.alive && aliveCount == 1
+    val won: Boolean get() {
+        if(practice || !player.alive)return false
+        if(royale)return aliveCount==1
+        return NextLevel.goal(mode,chapter,collectedFood,player.kills,bossKills,treasures,player.score,elapsed)
+    }
+    val timedOut:Boolean get()=mode.seconds>0 && elapsed>=mode.seconds && !won
+    val finished:Boolean get()=!player.alive || won || timedOut
+    fun objectiveProgress()=NextLevel.progress(mode,chapter,collectedFood,player.kills,bossKills,treasures,player.score,elapsed)
+    fun zoneActive()=theme!=8 || elapsed%8f>=3f
+    private fun zoneAt(x:Float,y:Float)=hazards.firstOrNull{distance2(x,y,it.x,it.y)<it.radius*it.radius}
+    private fun event() {
+        if(practice || (theme==0 && mode!=RunMode.TREASURE) || elapsed<nextEvent)return
+        nextEvent+=if(mode==RunMode.TREASURE)10f else 22f
+        val edge=safeInset+110f;val limit=worldSize-edge
+        val angle=rng.nextFloat()*2f*PI.toFloat()
+        val x=(player.x+cos(angle)*330f).coerceIn(edge,limit)
+        val y=(player.y+sin(angle)*330f).coerceIn(edge,limit)
+        food.add(Orb(x,y,10,power=Power.MEGA,treasure=true))
+        repeat(24){i->val a=i*PI.toFloat()/12;val r=32f+(i%3)*16f;food.add(Orb((x+cos(a)*r).coerceIn(edge,limit),(y+sin(a)*r).coerceIn(edge,limit),i%12))}
+        eventCount++
+    }
     val safeInset: Float get() = if (royale) ((elapsed-35f)*(worldSize/SIZE)*8.5f).coerceIn(0f,worldSize/2-140f) else 0f
     val zoneStartsIn: Int get() = if(royale) ceil((35f-elapsed).coerceAtLeast(0f)).toInt() else 0
     var lastDeathCause = ""
@@ -95,6 +124,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         player = Snake(0, playerName, skin, worldSize / 2, worldSize / 2, -1.57f, if(assisted) 24 else 12)
         if(assisted) { player.shield=12f; player.magnet=6f }
         if(practice) player.shield=Float.POSITIVE_INFINITY
+        if(mode==RunMode.DRAGON_WARS){player.score=220;player.shield=max(player.shield,8f);evolvedStage=5}
         player.seedBody()
         snakes.add(player)
         for (i in 1 until participantCount) snakes.add(spawn(i))
@@ -129,7 +159,8 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         }
         val s = Snake(id, names[(id - 1) % names.size] + if (id > names.size) " " + ((id - 1) / names.size + 1) else "",
             1 + id % 11, x, y, rng.nextFloat() * 6.283185f, if(assisted) rng.nextInt(12,85) else rng.nextInt(16,150))
-        if(specialsEnabled && difficulty>0 && id==participantCount-1) { s.boss=true;s.score=550 }
+        if((specialsEnabled && difficulty>0 || mode==RunMode.BOSS_RUSH) && id==participantCount-1) { s.boss=true;s.score=if(mode==RunMode.BOSS_RUSH)240+bossKills*70 else 550 }
+        if(mode==RunMode.DRAGON_WARS)s.score=220+rng.nextInt(140)
         s.seedBody()
         return s
     }
@@ -245,22 +276,40 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
         return v
     }
     fun step(dt: Float = STEP) {
-        if (!player.alive || won) return
+        if (finished) return
         elapsed += dt
+        event()
         abilityCooldown=(abilityCooldown-dt).coerceAtLeast(0f)
         if(practice) player.shield=Float.POSITIVE_INFINITY
         rebuild()
         for (s in snakes) if (s.alive) {
             s.shield = (s.shield - dt).coerceAtLeast(0f)
             if (s !== player) ai(s, dt)
-            if(s.boss){s.bossAge+=dt;val cycle=s.bossAge%14f;s.bossPhase=if(cycle<9f)0 else if(cycle<11f)1 else 2;if(s.bossPhase==2)s.boosting=s.score>12}
-            val turn = if (s === player) 5.3f else 3.2f + difficulty * .6f
+            if(s.boss){
+                val old=s.bossPhase;s.bossAge+=dt;val cycle=s.bossAge%14f
+                s.bossPhase=if(cycle<7f)0 else if(cycle<9f)1 else if(cycle<12f)2 else 3
+                if(s.bossPhase==1){if(old!=1)s.bossAim=atan2(player.y-s.y,player.x-s.x);s.desired=s.bossAim;s.boosting=false}
+                if(s.bossPhase==2){s.desired=s.bossAim;s.boosting=s.score>12}
+                if(s.bossPhase==3)s.boosting=false
+            }
+            val zone=zoneAt(s.x,s.y)
+            val turn = (if (s === player) 5.3f else 3.2f + difficulty * .6f)*(if(s===player && evolutionStage>=5 && lineage==Lineage.WYVERN)1.22f else 1f)*(if(theme==7 && zone!=null).48f else 1f)
             s.angle += wrap(s.desired - s.angle).coerceIn(-turn * dt, turn * dt)
             val boost = s.boosting && s.score > 12
             val speed = (if (boost) { if((assisted || practice) && s===player) 245f else 300f } else if (s === player) { if(assisted || practice) 154f else 172f } else if(assisted) 138f-relief*24f else 148f + 11f * difficulty) * if(s.speedPower>0f) 1.30f else 1f
-            val terrain=if(hazards.any{distance2(s.x,s.y,it.x,it.y)<it.radius*it.radius}) .72f else 1f
-            s.x += cos(s.angle) * speed * terrain * dt
-            s.y += sin(s.angle) * speed * terrain * dt
+            val terrain=if(zone==null)1f else when(theme){1->.64f;5->1.12f;6->.72f;7->1.18f;8->if(zoneActive()).58f else 1f;10->1.15f;else->1f}
+            val branchSpeed=if(s===player && evolutionStage>=5)when(lineage){Lineage.HYDRA->.91f;Lineage.WYVERN->1.08f;else->1f}else 1f
+            val waveSpeed=if(s!==player && mode==RunMode.SURVIVAL)1f+(wave-1)*.075f else 1f
+            val bossSpeed=if(s.boss)when(s.bossPhase){1->.45f;2->1.12f;3->.65f;else->1f}else 1f
+            val velocity=speed*terrain*branchSpeed*waveSpeed*bossSpeed
+            s.x += cos(s.angle)*velocity*dt;s.y+=sin(s.angle)*velocity*dt
+            if(zone!=null){
+                if(theme==2){s.x+=cos(zone.x*.001f)*65f*dt;s.y+=sin(zone.y*.001f)*65f*dt}
+                if(theme==3){val dx=zone.x-s.x;val dy=zone.y-s.y;val d=hypot(dx,dy).coerceAtLeast(1f);s.x+=dx/d*75f*dt;s.y+=dy/d*75f*dt}
+                if(theme==4 && s.shield<.12f)s.shield=.12f
+                if(theme==9)s.magnet=max(s.magnet,.25f)
+                if(theme==10)s.doublePoints=max(s.doublePoints,.25f)
+            }
             val first = s.body.firstOrNull()
             if (first == null || distance2(s.x, s.y, first.x, first.y) >= 49f) s.body.addFirst(Point(s.x, s.y))
             while (s.body.size > s.length) s.body.removeLast()
@@ -269,14 +318,14 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             s.speedPower=(s.speedPower-dt).coerceAtLeast(0f)
             s.doublePoints=(s.doublePoints-dt).coerceAtLeast(0f)
             if (boost) {
-                s.boostCost += dt * (if((assisted || practice) && s===player) 2.5f else 5f)
+                s.boostCost += dt * (if((assisted || practice) && s===player) 2.5f else 5f)*(if(s===player && evolutionStage>=5 && lineage==Lineage.WYVERN)1.35f else 1f)
                 if (s.boostCost >= 1f) {
                     s.score--; s.boostCost -= 1f
                     val tail = s.body.lastOrNull()
                     if (tail != null && rng.nextBoolean()) food.add(Orb(tail.x, tail.y, s.skin))
                 }
             }
-            val reach=s.reach
+            val reach=if(s===player && evolutionStage>=5 && lineage==Lineage.HYDRA)max(s.reach,42f) else s.reach
             nearby(s.x,s.y,ceil(reach/CELL).toInt()) { k ->
                 for(o in foodGrid[k]) if(!o.eaten) {
                     val d2=distance2(s.x,s.y,o.x,o.y)
@@ -290,7 +339,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
                     }
                     o.eaten=true
                     when(o.power) {
-                        Power.FOOD -> { s.score+=if(s.doublePoints>0f) 4 else 2; if(s===player){collectedFood++;val stage=Evolution.stage(collectedFood);if(stage>evolvedStage){evolvedStage=stage;if(stage>=5)s.magnet=max(s.magnet,8f);if(stage==7)s.shield=max(s.shield,5f);if(stage==8)s.mega=max(s.mega,6f)}} }
+                        Power.FOOD -> { s.score+=if(s.doublePoints>0f) 4 else 2; if(s===player){collectedFood++;val stage=evolutionStage;if(stage>evolvedStage){evolvedStage=stage;if(stage>=5)s.magnet=max(s.magnet,8f);if(stage==7)s.shield=max(s.shield,5f);if(stage==8)s.mega=max(s.mega,6f)}} }
                         Power.MAGNET -> s.magnet=8f
                         Power.MEGA -> s.mega=6f
                         Power.SPEED -> s.speedPower=8f
@@ -352,7 +401,7 @@ internal class Arena(val difficulty: Int, playerName: String, skin: Int, private
             s.alive = false
             if (s === player) lastDeathCause = if (killer != null) "Eliminated by "+killer.name else if(royale && safeInset > 0) "Outside the safe zone" else "Hit the arena border"
             if (killer != null) killer.kills++
-            if(s.boss && killer===player)bossKills++
+            if(s.boss && killer===player){bossKills++;food.add(Orb(s.x,s.y,10,power=Power.MEGA,treasure=true))}
             food.add(Orb(s.x, s.y, s.skin))
             for ((i, p) in s.body.withIndex()) if (i % 2 == 0) food.add(Orb(p.x, p.y, s.skin))
         }
