@@ -139,6 +139,16 @@ internal class VisualPolish {
         val q=(age/1.1f).coerceIn(0f,1f)
         for(i in 0..12){val spread=(i-6)*.08f;val d=r*(1.3f+q*7f+i*.22f);circle(c,x+cos(angle+spread)*d,y+sin(angle+spread)*d,r*(.24f+(1-q)*.25f),tint(color,((1-q)*170).toInt()))}
     }
+    fun ability(c:Canvas,x:Float,y:Float,angle:Float,r:Float,age:Float,lineage:Int,dragon:Int,hybrid:Int,color:Int){
+        val q=(age/1.1f).coerceIn(0f,1f);val alpha=((1f-q)*220).toInt()
+        val kind=if(hybrid>=0)hybrid%3 else if(lineage==1)1 else if(lineage==2)2 else when(dragon){1,3->1;2->2;4,5->3;else->0}
+        when(kind){
+            0->{for(i in 0..15){val spread=(i-7.5f)*.075f;val d=r*(1.15f+q*7f+i*.17f);val px=x+cos(angle+spread)*d;val py=y+sin(angle+spread)*d;circle(c,px,py,r*(.3f+(1-q)*.28f),tint(0xFFFF8548.toInt(),alpha/2));circle(c,px,py,r*.20f,tint(0xFFFFE2A0.toInt(),alpha))}}
+            1->{for(i in 0..2){val rr=r*(1.4f+q*5f+i*.65f);stroke(tint(color,alpha),2f);c.drawArc(x-rr,y-rr,x+rr,y+rr,i*120f+q*80f,95f,false,p)}}
+            2->{for(i in 0..2){stroke(tint(color,alpha),2.6f);path.reset();path.moveTo(x,y);for(j in 1..6){val d=r*(j*(.7f+q*.5f));val a=angle+(i-1)*.26f;path.lineTo(x+cos(a)*d+sin(a)*(if(j%2==0)1f else -1f)*r*.6f,y+sin(a)*d-cos(a)*(if(j%2==0)1f else -1f)*r*.6f)};c.drawPath(path,p)}}
+            else->{for(i in 0..8){val a=i*PI.toFloat()/4+q*2f;val rr=r*(1.5f+q*5f);circle(c,x+cos(a)*rr,y+sin(a)*rr,r*.27f,tint(color,alpha))}}
+        }
+    }
     fun hudIcon(c:Canvas,x:Float,y:Float,r:Float,power:Power){
         val b=bitmap(power,false);fill(Color.WHITE);dst.set(x-r,y-r,x+r,y+r);c.drawBitmap(b,null,dst,p)
     }

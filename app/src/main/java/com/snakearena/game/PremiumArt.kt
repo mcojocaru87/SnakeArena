@@ -40,7 +40,7 @@ internal class PremiumArt {
     }
     private fun headBitmap(color:Int,stage:Int,lineage:Int):Bitmap {
         val species=UltimateQuality.species(stage,lineage)
-        val key=(color.toLong() shl 8) or (stage.toLong() shl 3) or species.toLong()
+        val key=(color.toLong() shl 4) or (if(stage>=7)8L else 0L) or species.toLong()
         return heads.getOrPut(key) {
             val bitmap=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888)
             val c=Canvas(bitmap);c.scale(2f,2f);c.translate(64f,64f)
