@@ -509,7 +509,7 @@ private class GameView(private val host: Activity) : View(host) {
         card(c,16f,y+74,w-16,y+346,true)
         c.save();val clip=RectF(22f,y+80,w-22,y+280);fxPath.reset();fxPath.addRoundRect(clip,12f,12f,Path.Direction.CW);c.clipPath(fxPath)
         if(world) {
-            if(i==0 || i==3 || i==10)polishArt.space(c,clip.left,clip.top,clip.right,clip.bottom,0f,0f,0f,false) else art.floor(c,clip.left,clip.top,clip.right,clip.bottom,i,themeBg[i],themeGrid[i])
+            if(i==0 || i==3 || i==10)polishArt.space(c,clip.left,clip.top,clip.right,clip.bottom,0f,0f,0f,false) else {art.floor(c,clip.left,clip.top,clip.right,clip.bottom,i,themeBg[i],themeGrid[i]);if(i==9)polishArt.moon(c,clip.right-45f,clip.top+42f,43f)}
             for(j in 0..24){val px=32f+(j*73%291)/291f*(w-64);val py=y+93+(j*47%174);art.food(c,px,py,i,skins[j%12])}
             val col=skins[skin];for(j in 12 downTo 0){val k=j/12f;val px=w/2+45-100*k;val py=y+178+sin(k*5f)*21f;circle(c,px,py,12f-k*5,art.shade(col,-.3f));circle(c,px,py-2,10f-k*5,col)}
             art.head(c,w/2+45,y+178,16f,0f,col,0)
@@ -862,7 +862,7 @@ private class GameView(private val host: Activity) : View(host) {
         val t = focusY-cy/zoom; val b = focusY+cy/zoom
         c.save(); c.translate(cx,cy); c.scale(zoom,zoom); c.translate(-focusX,-focusY)
         if(themeIndex==0 || themeIndex==3 || themeIndex==10)polishArt.space(c,l,t,r,b,focusX,focusY,a.elapsed,quality && !batterySaver)
-        else art.floor(c,l,t,r,b,themeIndex,themeBg[themeIndex],themeGrid[themeIndex])
+        else {art.floor(c,l,t,r,b,themeIndex,themeBg[themeIndex],themeGrid[themeIndex]);if(themeIndex==9)polishArt.moon(c,l+(r-l)*.80f,t+(b-t)*.18f,min(r-l,b-t)*.16f)}
         for(zone in a.hazards) if(zone.x in l-zone.radius..r+zone.radius && zone.y in t-zone.radius..b+zone.radius){
             art.zone(c,zone.x,zone.y,zone.radius,themeIndex,a.elapsed,a.zoneActive(),quality && !batterySaver)
         }
@@ -884,7 +884,8 @@ private class GameView(private val host: Activity) : View(host) {
             if(o.power!=Power.FOOD) {
                 polishArt.pickup(c,o.x,o.y,19f,o.power,o.treasure,o.cache,a.elapsed,quality && !batterySaver)
             } else {
-                if(quality && !batterySaver) art.food(c,o.x,o.y,themeIndex,skins[o.color]) else circle(c,o.x,o.y,4.7f,skins[o.color])
+                if(o.remains && quality && !batterySaver)polishArt.remains(c,o.x,o.y,skins[o.color],a.elapsed)
+                else if(quality && !batterySaver) art.food(c,o.x,o.y,themeIndex,skins[o.color]) else circle(c,o.x,o.y,4.7f,skins[o.color])
             }
         }
         if(quality && !batterySaver)for(fx in a.defeatFx)if(fx.x in l..r && fx.y in t..b){
@@ -1016,14 +1017,16 @@ private class GameView(private val host: Activity) : View(host) {
             val dx=pointerX-originX;val dy=pointerY-originY;val d=hypot(dx,dy).coerceAtLeast(1f)
             circle(c,originX+dx*min(1f,24f/d),originY+dy*min(1f,24f/d),12f,0xAAFFFFFF.toInt())
         } else text(c,"DRAG TO STEER",if(rightBoost)75f else w-75,h-73,11f,muted,true)
-        val active=buildString {
-            if(p.mega>0f)append("MEGA "+ceil(p.mega).toInt()+"s ")
-            else if(p.magnet>0f)append("MAG "+ceil(p.magnet).toInt()+"s ")
-            if(p.shield>0f && !a.practice)append("SH "+ceil(p.shield).toInt()+"s ")
-            if(p.speedPower>0f)append("SPD "+ceil(p.speedPower).toInt()+"s ")
-            if(p.doublePoints>0f)append("2X "+ceil(p.doublePoints).toInt()+"s")
+        val activeCount=(if(p.mega>0f || p.magnet>0f)1 else 0)+(if(p.shield>0f && !a.practice)1 else 0)+(if(p.speedPower>0f)1 else 0)+(if(p.doublePoints>0f)1 else 0)
+        var iconX=w/2-(activeCount-1)*24f
+        val powerY=if(a.mode.ordinal>=3)115f else 108f
+        if(p.mega>0f || p.magnet>0f){
+            val power=if(p.mega>0f)Power.MEGA else Power.MAGNET
+            polishArt.hudIcon(c,iconX-10f,powerY-3f,9f,power);text(c,ceil(max(p.mega,p.magnet)).toInt().toString()+"s",iconX+5f,powerY,9f,white,true,translate=false);iconX+=48f
         }
-        if(active.isNotBlank())text(c,active,w/2,108f,10f,skins[1],true)
+        if(p.shield>0f && !a.practice){polishArt.hudIcon(c,iconX-10f,powerY-3f,9f,Power.SHIELD);text(c,ceil(p.shield).toInt().toString()+"s",iconX+5f,powerY,9f,white,true,translate=false);iconX+=48f}
+        if(p.speedPower>0f){polishArt.hudIcon(c,iconX-10f,powerY-3f,9f,Power.SPEED);text(c,ceil(p.speedPower).toInt().toString()+"s",iconX+5f,powerY,9f,white,true,translate=false);iconX+=48f}
+        if(p.doublePoints>0f){polishArt.hudIcon(c,iconX-10f,powerY-3f,9f,Power.DOUBLE);text(c,ceil(p.doublePoints).toInt().toString()+"s",iconX+5f,powerY,9f,white,true,translate=false)}
         val fraction=if(lastStage==8)1f else ((a.evolutionFood-Evolution.thresholds[lastStage]).toFloat()/(Evolution.thresholds[lastStage+1]-Evolution.thresholds[lastStage])).coerceIn(0f,1f)
         box(c,w/2-85,h-52,w/2+85,h-47,0xAA24314A.toInt(),3f);box(c,w/2-85,h-52,w/2-85+170*fraction,h-47,skins[0],3f)
         text(c,NextLevel.stageName(lastStage,lineage,romanian)+" • "+a.evolutionFood+(if(lastStage<8) "/"+Evolution.thresholds[lastStage+1] else ""),w/2,h-34,11f,skins[0],true,translate=false)

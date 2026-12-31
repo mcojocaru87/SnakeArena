@@ -17,5 +17,16 @@ class BiteMotionTest {
         assertEquals(1.05f,s.biteAt,0f)
         assertEquals(12,s.score)
     }
+    @Test fun actualRemainsPickupKeepsNormalScore(){
+        val a=Arena(0,"test",0,kotlin.random.Random(91),participantCount=2,practice=true)
+        a.food.clear()
+        a.food.add(Orb(a.player.x,a.player.y,2,remains=true))
+        val old=a.player.score
+        a.step()
+        assertEquals(old+2,a.player.score)
+        assertEquals(1,a.collectedFood)
+        assertTrue(a.consumeFx.any{it.remains})
+        assertEquals(BiteMotion.REMAINS,a.player.biteDuration,0f)
+    }
     @Test fun swallowBounded(){assertEquals(0f,BiteMotion.swallow(0f),0f);assertEquals(1f,BiteMotion.swallow(3f),0f)}
 }

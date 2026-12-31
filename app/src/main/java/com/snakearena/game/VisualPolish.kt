@@ -86,6 +86,19 @@ internal class VisualPolish {
         val b=bitmap(power,treasure);fill(Color.WHITE);dst.set(x-r,cy-r,x+r,cy+r);c.drawBitmap(b,null,dst,p)
         if(cache && !treasure){circle(c,x+r*.65f,cy-r*.62f,4.2f,0xFFFFD16A.toInt());circle(c,x+r*.65f,cy-r*.62f,1.6f,0xFF603B25.toInt())}
     }
+    fun hudIcon(c:Canvas,x:Float,y:Float,r:Float,power:Power){
+        val b=bitmap(power,false);fill(Color.WHITE);dst.set(x-r,y-r,x+r,y+r);c.drawBitmap(b,null,dst,p)
+    }
+    fun remains(c:Canvas,x:Float,y:Float,col:Int,time:Float){
+        val q=(sin(time*5f+x*.04f)+1f)*.5f
+        circle(c,x,y,7f,tint(col,40+(q*30).toInt()))
+        polygon(c,tint(col,255),x,y-6f,x+4f,y-1f,x+2f,y+5f,x-3f,y+3f,x-4f,y-1f)
+        polygon(c,0xCCFFFFFF.toInt(),x,y-6f,x,y,x-4f,y-1f)
+        circle(c,x+3f,y-3f,1.3f,0xCCFFFFFF.toInt())
+    }
+    fun moon(c:Canvas,x:Float,y:Float,r:Float){
+        val b=planet(0);fill(Color.WHITE);p.alpha=95;dst.set(x-r,y-r,x+r,y+r);c.drawBitmap(b,null,dst,p);p.alpha=255
+    }
     private fun planet(kind:Int):Bitmap=planets.getOrPut(kind){
         val b=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);val c=Canvas(b)
         val r=if(kind==2)76f else 91f

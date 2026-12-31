@@ -22,7 +22,7 @@ internal class Snake(val id: Int, val name: String, val skin: Int, var x: Float,
     fun consumeVisual(time:Float,orb:Orb) {
         val strong=orb.remains
         if(time-biteAt>=biteDuration || strong && biteDuration!=BiteMotion.REMAINS){biteAt=time;biteDuration=if(strong)BiteMotion.REMAINS else BiteMotion.NORMAL}
-        if(strong){swallowAt=time;swallowColor=orb.color}
+        if(strong && time-swallowAt>=.35f){swallowAt=time;swallowColor=orb.color}
     }
     var desired = angle
     var kills = 0
